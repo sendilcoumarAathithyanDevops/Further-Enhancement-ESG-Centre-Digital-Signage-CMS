@@ -944,3 +944,28 @@
     left: 0;
   }
 }
+
+
+/* Task 3 - Display Monitoring Enhancements */
+
+.display-manager-button--refresh {
+    background: #eaf4ee;
+    color: #2e6944;
+    border: 1px solid #b8d7c1;
+    cursor: pointer;
+}
+
+.display-manager-button--refresh:hover {
+    background: #d6ecdc;
+}
+
+.dm-refresh-info {
+    margin-top: 12px;
+    font-size: 13px;
+    color: #607469;
+}
+
+.dm-refresh-info p {
+    color: #b42318;
+    margin-top: 6px;
+}
