@@ -1719,7 +1719,7 @@ function registerSchedulerDisplayFeatures({ app, io, db, requireAdmin }) {
       const [rows] = await db.query(
         `SELECT monitor_id
          FROM monitors
-         WHERE status = 'online'
+         WHERE status IN ('online', 'updating')
            AND is_paired = TRUE
            AND (last_heartbeat_at IS NULL OR last_heartbeat_at < ?)`,
         [cutoff]
