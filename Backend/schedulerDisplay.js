@@ -457,7 +457,10 @@ function registerSchedulerDisplayFeatures({ app, io, db, requireAdmin }) {
       try {
         await db.query(
           `UPDATE monitors
-           SET status = 'online',
+           SET status = CASE
+               WHEN status = 'updating' THEN 'updating'
+               ELSE 'online'
+           END,
                last_connected_at = UTC_TIMESTAMP(),
                last_heartbeat_at = UTC_TIMESTAMP(),
                device_hostname = COALESCE(?, device_hostname),
