@@ -125,6 +125,18 @@
   color: #a76416;
 }
 
+html[data-theme="dark"] .main-content .dashboard-stat-icon--green {
+  color: #347a4a !important;
+}
+
+html[data-theme="dark"] .main-content .dashboard-stat-icon--blue {
+  color: #376fa8 !important;
+}
+
+html[data-theme="dark"] .main-content .dashboard-stat-icon--orange {
+  color: #a76416 !important;
+}
+
 .dashboard-stat-label {
   margin: 0 0 8px;
   color: #66736b;
