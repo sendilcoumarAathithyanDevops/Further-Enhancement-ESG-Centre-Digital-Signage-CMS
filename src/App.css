@@ -148,6 +148,17 @@ html[data-theme="dark"] .main-content {
   color: #e5e7eb;
 }
 
+html[data-theme="dark"] .main-content :is(
+  [class*="icon-button"],
+  [class*="stat-icon"],
+  [class*="summary-card__icon"],
+  [class*="__icon"]
+) {
+  background: #111827 !important;
+  border: 1px solid #dcfce7 !important;
+  color: #dcfce7 !important;
+}
+
 html[data-theme="light"] .main-content :is(
   h1, h2, h3, h4, h5, h6, p, label, legend, span, strong, small,
   li, th, td, a, summary, dt, dd
@@ -212,14 +223,19 @@ html[data-theme="dark"] .main-content table th {
 }
 
 html[data-theme="dark"] .main-content :is(
-  [class*="badge"], [class*="status"], [class*="category"], [class*="role"],
-  [class*="token-code"]
+  [class*="count-pill"], [class*="__count"], [class$="-count"],
+  [class*="pill"], [class*="badge"], [class*="status"], [class*="-state"],
+  [class*="role"], [class*="token-code"],
+  [class*="panel__heading"] > strong, [class*="panel__header"] > strong
 ),
 html[data-theme="dark"] .main-content :is(
-  [class*="badge"], [class*="status"], [class*="category"], [class*="role"],
-  [class*="token-code"]
+  [class*="count-pill"], [class*="__count"], [class$="-count"],
+  [class*="pill"], [class*="badge"], [class*="status"], [class*="-state"],
+  [class*="role"], [class*="token-code"],
+  [class*="panel__heading"] > strong, [class*="panel__header"] > strong
 ) :is(span, strong, small) {
-  color: #14532d !important;
+  background: transparent !important;
+  color: #dcfce7 !important;
 }
 
 html[data-theme="dark"] .main-content table tbody tr:hover {

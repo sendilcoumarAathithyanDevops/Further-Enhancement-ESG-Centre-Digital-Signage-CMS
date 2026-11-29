@@ -278,6 +278,11 @@
   border-collapse: collapse;
 }
 
+html[data-theme="dark"] .main-content .display-manager-page .table-wrapper {
+  background: #1f2937;
+  border-color: #374151;
+}
+
 .display-manager-page .users-table tbody tr:hover {
   background: #fafafa;
 }
