@@ -1155,7 +1155,7 @@ function TemplateEditor() {
                         </div>
                         <div className="canvas-stage-card__actions">
                             <span className="canvas-stage-card__badge">
-                                📺 55-inch TV Ready
+                                Ready for 1920 x 1080 size
                             </span>
 
                             <div className="canvas-stage-card__button-row">
