@@ -1053,7 +1053,7 @@ function CanvasEditor() {
           </p>
         </div>
 
-        <div style={{ display: "flex", gap: 8 }}>
+        <div className="canvas-editor-header__actions">
           {isEditing && (projectRole === "owner" || projectRole === "admin") && (
             <button
               type="button"
@@ -1064,6 +1064,13 @@ function CanvasEditor() {
               👥 Share
             </button>
           )}
+          <button
+            type="button"
+            className="canvas-editor-cancel"
+            onClick={() => setShowPreview(true)}
+          >
+            Preview
+          </button>
           <button
             type="button"
             className="canvas-editor-save"
@@ -1180,7 +1187,7 @@ function CanvasEditor() {
             </div>
             <div className="canvas-stage-card__actions">
               <span className="canvas-stage-card__badge">
-                📺 55-inch TV Ready
+                📺 1920 × 1080 Ready
               </span>
 
               <div className="canvas-stage-card__button-row">
@@ -1197,16 +1204,6 @@ function CanvasEditor() {
                     onChange={handleBackgroundColorChange}
                   />
                 </label>
-                <button
-                  type="button"
-                  className="canvas-stage-card__action-btn"
-                  onClick={() => setShowPreview(true)}
-                  title="Preview current page"
-                  aria-label="Preview current page"
-                >
-                  👁
-                </button>
-
                 <button
                   type="button"
                   className="canvas-stage-card__action-btn"
@@ -1260,6 +1257,13 @@ function CanvasEditor() {
 
       <div className="canvas-editor-mobile-actions">
         <button type="button" className="button-back" onClick={handleBack}>Back</button>
+        <button
+          type="button"
+          className="canvas-editor-cancel"
+          onClick={() => setShowPreview(true)}
+        >
+          Preview
+        </button>
         <button type="button" className="canvas-editor-save" onClick={handleSave} disabled={saving}>
           {saving ? "Saving…" : "Save Canvas"}
         </button>

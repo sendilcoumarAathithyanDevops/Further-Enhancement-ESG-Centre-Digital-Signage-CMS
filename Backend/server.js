@@ -1488,7 +1488,7 @@ app.post("/ai-support/chat", async (req, res) => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: process.env.OLLAMA_SUPPORT_MODEL || "bonsai-2",
+        model: process.env.OLLAMA_SUPPORT_MODEL || "qwen3.6:latest",
         stream: false,
         keep_alive: process.env.OLLAMA_KEEP_ALIVE || "10m",
         think: false,
@@ -3388,6 +3388,7 @@ app.delete(
 app.get("/api/canvases", requireAuth, async (req, res) => {
   try {
     const userId = req.session.user.user_id;
+    const isAdmin = req.session.user.role === "admin";
 
     if (db.getStatus().source === "fallback") {
       const [[projects], [collaborators], [canvases], [users]] = await Promise.all([
@@ -3424,7 +3425,7 @@ app.get("/api/canvases", requireAuth, async (req, res) => {
 
         const isOwner = project.user_id === userId;
         const collaboratorRole = collaboratorByProjectId.get(project.project_id);
-        if (!isOwner && !collaboratorRole) continue;
+        if (!isAdmin && !isOwner && !collaboratorRole) continue;
 
         const projectCanvases = canvases.filter(
           (canvas) => canvas.project_id === project.project_id
@@ -3494,10 +3495,11 @@ app.get("/api/canvases", requireAuth, async (req, res) => {
     JOIN users u ON u.user_id = p.user_id
     LEFT JOIN canvases c ON c.project_id = p.project_id
     LEFT JOIN project_collaborators pc ON pc.project_id = p.project_id
-    WHERE (p.user_id = ? OR pc.user_id = ?) AND p.is_template = FALSE
+    WHERE p.is_template = FALSE
+      AND (? = 'admin' OR p.user_id = ? OR pc.user_id = ?)
     GROUP BY p.project_id, p.name, p.description, p.category, p.status, p.updated_at, u.username
     ORDER BY p.updated_at DESC`,
-    [userId, userId, userId, userId]
+    [userId, userId, req.session.user.role, userId, userId]
   );
 
     const firstCanvasIds = projects
@@ -3718,9 +3720,10 @@ app.get("/api/canvases/:id/layout-validation", requireAuth, async (req, res) => 
     const [projects] = await db.query(
       `SELECT project_id
        FROM projects
-       WHERE project_id = ? AND user_id = ? AND is_template = FALSE
+       WHERE project_id = ? AND is_template = FALSE
+         AND (user_id = ? OR ? = 'admin')
        LIMIT 1`,
-      [projectId, req.session.user.user_id]
+      [projectId, req.session.user.user_id, req.session.user.role]
     );
     if (projects.length === 0) {
       return res.status(404).json({
@@ -3852,9 +3855,10 @@ app.post("/api/canvases/:id/publish", requireAuth, async (req, res) => {
     const [rows] = await db.query(
       `SELECT project_id, status
        FROM projects
-       WHERE project_id = ? AND user_id = ?
+       WHERE project_id = ? AND is_template = FALSE
+         AND (user_id = ? OR ? = 'admin')
        LIMIT 1`,
-      [projectId, userId]
+      [projectId, userId, req.session.user.role]
     );
 
     if (rows.length === 0) {
@@ -3885,8 +3889,9 @@ app.post("/api/canvases/:id/publish", requireAuth, async (req, res) => {
     const [result] = await db.query(
       `UPDATE projects
        SET status = ?, updated_at = NOW()
-       WHERE project_id = ? AND user_id = ?`,
-      [newStatus, projectId, userId]
+       WHERE project_id = ? AND is_template = FALSE
+         AND (user_id = ? OR ? = 'admin')`,
+      [newStatus, projectId, userId, req.session.user.role]
     );
 
     if (result.affectedRows === 0) {
@@ -3934,10 +3939,14 @@ app.delete("/api/canvases/:id", requireAuth, async (req, res) => {
 
     await connection.beginTransaction();
 
-    // 🔒 Check ownership first
+    // Restrict deletion to an owned project or an administrator-managed project.
     const [rows] = await connection.query(
-      `SELECT project_id FROM projects WHERE project_id = ? AND user_id = ? LIMIT 1`,
-      [projectId, userId]
+      `SELECT project_id
+       FROM projects
+       WHERE project_id = ? AND is_template = FALSE
+         AND (user_id = ? OR ? = 'admin')
+       LIMIT 1`,
+      [projectId, userId, req.session.user.role]
     );
 
     if (rows.length === 0) {

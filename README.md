@@ -28,6 +28,8 @@ Open the login page at [http://localhost:3000](http://localhost:3000).
 
 Administrators can open **Manage Templates** and choose **Create ESG Template** to design a reusable display layout. Select Environmental, Social, or Governance, add pages and widgets in the template editor, then save it. The active template is available to the team from **My Canvas → Add New Canvas**.
 
+Administrators see and can manage all non-template projects in **My Canvas**. Producers see projects they own or that have been shared with them.
+
 ## Pre-publish layout validation
 
 When publishing a draft from **My Canvas**, the CMS checks for missing pages or widget content/media, invalid widget geometry, and widgets outside the display canvas. These blocking issues must be fixed in the editor before publishing. Potential overlaps, text that may be too small, safe-area conflicts, and empty pages are shown as warnings; review them and confirm **Publish anyway** when intentional. Choose **Preview content** to inspect each saved page, then return to the publish review to continue. The backend repeats the blocking checks during publishing, so the validation cannot be bypassed by calling the publish endpoint directly. Unpublishing is unchanged.
@@ -46,6 +48,8 @@ DB_FALLBACK_SSL=false
 ```
 
 Create the local database and import `FYP CMS System Database.sql` into it before starting the backend. The backend first checks the primary, then the local SQL fallback, and uses its JSON file store only if neither SQL database is available. If it switches to the local database after startup, it stays on that database until the backend restarts.
+
+The base SQL dump does not include the reusable canvas-template table. After importing it, apply `Backend/migrations/create-canvas-templates.sql` and seed the starter templates with `node Backend/scripts/seedCanvasTemplates.js`.
 
 Before updating an existing database, back it up. From the project root, run these additive migrations for project previews, the display power scheduler, the Default display category, and the configurable fallback project:
 
@@ -84,13 +88,13 @@ The two SQL databases are **not automatically synchronized**. The local database
 
 ## AI Support with Ollama
 
-AI Support runs locally through Ollama; the browser sends requests to the CMS backend, which connects to Ollama at `http://localhost:11434`. The default model is `bonsai-2`.
+AI Support runs locally through Ollama; the browser sends requests to the CMS backend, which connects to Ollama at `http://localhost:11434`. The default model is `qwen3.6:latest`.
 
 1. Install [Ollama](https://ollama.com/download) on the computer running the CMS.
 2. Pull the model:
 
    ```sh
-   ollama pull bonsai-2
+   ollama pull qwen3.6:latest
    ```
 
    Ollama normally runs as a desktop service. If it is not running, start it with `ollama serve`.
@@ -98,14 +102,14 @@ AI Support runs locally through Ollama; the browser sends requests to the CMS ba
 
    ```env
    OLLAMA_URL=http://localhost:11434
-   OLLAMA_SUPPORT_MODEL=bonsai-2
+   OLLAMA_SUPPORT_MODEL=qwen3.6:latest
    OLLAMA_KEEP_ALIVE=10m
    ```
 
 4. Start the backend with `npm run start:backend`, then the React app with `npm start`.
 5. Sign in as a producer or administrator and open AI Support.
 
-AI requests use CPU inference because the installed Ollama CUDA runtime fails on this machine; keeping CPU inference avoids GPU-generation errors. Support replies are capped at 384 generated tokens, template generation at 2048 tokens, and only the latest 12 chat messages are sent to reduce unnecessary generation and prompt-processing time. The model stays loaded for 10 minutes by default to avoid repeated cold starts; adjust `OLLAMA_KEEP_ALIVE` if you need to trade memory use for load time. For faster responses, a smaller local model can be pulled with `ollama pull <model>` and selected with `OLLAMA_SUPPORT_MODEL`.
+AI requests use CPU inference because the installed Ollama CUDA runtime fails on this machine; keeping CPU inference avoids GPU-generation errors. The selected `qwen3.6:latest` model uses about 22 GB on disk and may respond more slowly on CPU. Support replies are capped at 384 generated tokens, template generation at 2048 tokens, and only the latest 12 chat messages are sent to reduce unnecessary generation and prompt-processing time. The model stays loaded for 10 minutes by default to avoid repeated cold starts; adjust `OLLAMA_KEEP_ALIVE` if you need to trade memory use for load time. For faster responses, a smaller local model can be pulled with `ollama pull <model>` and selected with `OLLAMA_SUPPORT_MODEL`.
 
 ### AI assistant tools and permissions
 

@@ -153,7 +153,7 @@ html[data-theme="dark"] .main-content :is(
   [class*="stat-icon"],
   [class*="summary-card__icon"],
   [class*="__icon"]
-) {
+):not(.interactive-canvas *):not(.canvas-preview *) {
   background: #111827 !important;
   border: 1px solid #dcfce7 !important;
   color: #dcfce7 !important;
@@ -162,7 +162,7 @@ html[data-theme="dark"] .main-content :is(
 html[data-theme="light"] .main-content :is(
   h1, h2, h3, h4, h5, h6, p, label, legend, span, strong, small,
   li, th, td, a, summary, dt, dd
-):not(button *) {
+):not(button *):not(.interactive-canvas *):not(.canvas-preview *) {
   color: #14532d !important;
 }
 
@@ -171,8 +171,8 @@ html[data-theme="dark"] .main-content .admin-dashboard-header {
   border-color: #365544;
 }
 
-html[data-theme="dark"] .main-content header,
-html[data-theme="dark"] .main-content [class*="header"] {
+html[data-theme="dark"] .main-content header:not(.interactive-canvas *):not(.canvas-preview *),
+html[data-theme="dark"] .main-content [class*="header"]:not(.interactive-canvas *):not(.canvas-preview *) {
   background: linear-gradient(135deg, #10271a 0%, #172a20 58%, #1b2537 100%);
   border-color: #365544;
 }
@@ -196,29 +196,29 @@ html[data-theme="dark"] .main-content .admin-dashboard-header :is(
 html[data-theme="dark"] .main-content :is(
   h1, h2, h3, h4, h5, h6, p, label, legend, span, strong, small,
   li, th, td, a, summary, dt, dd
-):not(button *) {
+):not(button *):not(.interactive-canvas *):not(.canvas-preview *) {
   color: #dcfce7 !important;
 }
 
-html[data-theme="dark"] .main-content [class*="card" i],
-html[data-theme="dark"] .main-content [class*="panel" i],
-html[data-theme="dark"] .main-content [class*="modal" i],
-html[data-theme="dark"] .main-content [class*="record" i],
-html[data-theme="dark"] .main-content [class*="search" i],
-html[data-theme="dark"] .main-content [class*="filter" i],
-html[data-theme="dark"] .main-content [class*="fallback" i],
+html[data-theme="dark"] .main-content [class*="card" i]:not(.interactive-canvas *):not(.canvas-preview *),
+html[data-theme="dark"] .main-content [class*="panel" i]:not(.interactive-canvas *):not(.canvas-preview *),
+html[data-theme="dark"] .main-content [class*="modal" i]:not(.interactive-canvas *):not(.canvas-preview *),
+html[data-theme="dark"] .main-content [class*="record" i]:not(.interactive-canvas *):not(.canvas-preview *),
+html[data-theme="dark"] .main-content [class*="search" i]:not(.interactive-canvas *):not(.canvas-preview *),
+html[data-theme="dark"] .main-content [class*="filter" i]:not(.interactive-canvas *):not(.canvas-preview *),
+html[data-theme="dark"] .main-content [class*="fallback" i]:not(.interactive-canvas *):not(.canvas-preview *),
 html[data-theme="dark"] .main-content .profile-sidebar,
 html[data-theme="dark"] .main-content .profile-main,
-html[data-theme="dark"] .main-content article,
-html[data-theme="dark"] .main-content form,
-html[data-theme="dark"] .main-content table {
+html[data-theme="dark"] .main-content article:not(.interactive-canvas *):not(.canvas-preview *),
+html[data-theme="dark"] .main-content form:not(.interactive-canvas *):not(.canvas-preview *),
+html[data-theme="dark"] .main-content table:not(.interactive-canvas *):not(.canvas-preview *) {
   background-color: #1f2937;
   color: #dcfce7;
   border-color: #374151;
 }
 
-html[data-theme="dark"] .main-content table thead,
-html[data-theme="dark"] .main-content table th {
+html[data-theme="dark"] .main-content table thead:not(.interactive-canvas *):not(.canvas-preview *),
+html[data-theme="dark"] .main-content table th:not(.interactive-canvas *):not(.canvas-preview *) {
   background-color: #1f2937;
 }
 
@@ -227,18 +227,18 @@ html[data-theme="dark"] .main-content :is(
   [class*="pill"], [class*="badge"], [class*="status"], [class*="-state"],
   [class*="role"], [class*="token-code"],
   [class*="panel__heading"] > strong, [class*="panel__header"] > strong
-),
+):not(.interactive-canvas *):not(.canvas-preview *),
 html[data-theme="dark"] .main-content :is(
   [class*="count-pill"], [class*="__count"], [class$="-count"],
   [class*="pill"], [class*="badge"], [class*="status"], [class*="-state"],
   [class*="role"], [class*="token-code"],
   [class*="panel__heading"] > strong, [class*="panel__header"] > strong
-) :is(span, strong, small) {
+):not(.interactive-canvas *):not(.canvas-preview *) :is(span, strong, small) {
   background: transparent !important;
   color: #dcfce7 !important;
 }
 
-html[data-theme="dark"] .main-content table tbody tr:hover {
+html[data-theme="dark"] .main-content table tbody tr:hover:not(.interactive-canvas *):not(.canvas-preview *) {
   background-color: #244c34 !important;
 }
 
@@ -246,7 +246,7 @@ html[data-theme="dark"] .main-content button:hover:not(:disabled):not(
   [class*="primary"]
 ):not([class*="danger"]):not([class*="delete"]):not([class*="confirm"]):not(
   [class*="save"]
-) {
+):not(.interactive-canvas *):not(.canvas-preview *) {
   background-color: #244c34;
   border-color: #4b6a56;
   color: #dcfce7;
@@ -284,13 +284,13 @@ html[data-theme="dark"] .main-content :is(
   color: #dcfce7;
 }
 
-html[data-theme="dark"] .main-content button[class*="clear"] {
+html[data-theme="dark"] .main-content button[class*="clear"]:not(.interactive-canvas *):not(.canvas-preview *) {
   color: #86efac;
 }
 
-html[data-theme="dark"] .main-content input,
-html[data-theme="dark"] .main-content textarea,
-html[data-theme="dark"] .main-content select {
+html[data-theme="dark"] .main-content input:not(.interactive-canvas *):not(.canvas-preview *),
+html[data-theme="dark"] .main-content textarea:not(.interactive-canvas *):not(.canvas-preview *),
+html[data-theme="dark"] .main-content select:not(.interactive-canvas *):not(.canvas-preview *) {
   background-color: #1f2937;
   color: #dcfce7;
   border-color: #4b5563;
