@@ -53,6 +53,14 @@ describe("CanvasEditor producer workflow", () => {
     expect(screen.getByLabelText("Category").value).toBe("");
   });
 
+  it("opens the canvas preview from the editor header", () => {
+    renderNewCanvas();
+
+    fireEvent.click(document.querySelector(".canvas-editor-header__actions .canvas-editor-cancel"));
+
+    expect(document.querySelector(".preview-modal")).not.toBeNull();
+  });
+
   it("focuses the first required field when saving an incomplete project", () => {
     renderNewCanvas();
 

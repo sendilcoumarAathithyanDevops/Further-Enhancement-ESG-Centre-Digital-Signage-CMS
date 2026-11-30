@@ -299,7 +299,7 @@ router.post("/ai-generated", requireTemplateCreator, async (req, res) => {
   }
 
   const ollamaUrl = process.env.OLLAMA_URL || "http://localhost:11434";
-  const model = process.env.OLLAMA_SUPPORT_MODEL || "bonsai-2";
+  const model = process.env.OLLAMA_SUPPORT_MODEL || "qwen3.6:latest";
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 120000);
 

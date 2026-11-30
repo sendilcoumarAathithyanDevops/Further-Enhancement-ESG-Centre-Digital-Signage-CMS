@@ -455,7 +455,7 @@
   }
 }
 
-/* Background modal preview mirrors the full 55-inch TV canvas chrome.
+/* Background modal preview mirrors the full 1920 x 1080 canvas chrome.
    The 1920 x 1080 logical canvas is scaled to fit the modal, not resized independently. */
 .background-preview--editor-canvas,
 .background-preview--large {

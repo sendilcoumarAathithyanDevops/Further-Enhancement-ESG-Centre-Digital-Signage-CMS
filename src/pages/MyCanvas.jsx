@@ -46,13 +46,13 @@ function MyCanvas() {
         throw new Error(data.message || "Unable to load your canvas projects.");
       }
 
-      setProjects((data.projects || []).filter((p) => p.isOwner));
+      setProjects((data.projects || []).filter((project) => isAdmin || project.isOwner));
     } catch (requestError) {
       setError(requestError.message || "Unable to load your canvas projects.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => {
     loadProjects();
@@ -279,7 +279,7 @@ function MyCanvas() {
           <h1>My Canvas</h1>
           <p>
             {isAdmin
-              ? "Manage the projects you create for the ESG Centre."
+              ? "Review and manage all digital signage projects across the ESG Centre."
               : "Create and manage digital signage projects for the ESG Centre."}
           </p>
           <span className="my-canvas-count-pill">
@@ -338,6 +338,7 @@ function MyCanvas() {
                 onPublish={handlePublish}
                 onDelete={handleDelete}
                 onShare={setSharingProjectId}
+                showOwner={isAdmin}
                 publishing={publishingProjectId === project.projectId}
                 checkingLayout={checkingLayoutProjectId === project.projectId}
               />

@@ -236,7 +236,7 @@ function BackgroundModal({ page, projectName, category, canvasWidth = DEFAULT_CA
   return (
     <EditorModal
       title="Background Settings"
-      description="Preview the actual 55-inch TV canvas layout before applying it. The preview is scaled to fit this window, but uses the same canvas size and keeps images in their original ratio."
+      description="Preview the 1920 × 1080 TV canvas layout before applying it. The preview is scaled to fit this window, but uses the same canvas size and keeps images in their original ratio."
       onClose={uploading ? () => {} : onClose}
       wide
       className="editor-modal--background-settings"
