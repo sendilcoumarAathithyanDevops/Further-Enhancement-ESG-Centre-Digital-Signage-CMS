@@ -10,6 +10,12 @@ test("recognizes upcoming schedule questions without matching unrelated requests
   assert.equal(isUpcomingSchedulesRequest("What schedules are coming up?"), true);
   assert.equal(isUpcomingSchedulesRequest("Show me what is scheduled next"), true);
   assert.equal(isUpcomingSchedulesRequest("How do I create a schedule?"), false);
+  assert.equal(
+    isUpcomingSchedulesRequest(
+      "Help me plan a content schedule; ask me for any missing details."
+    ),
+    false
+  );
   assert.equal(isUpcomingSchedulesRequest("What projects are published?"), false);
 });
 
