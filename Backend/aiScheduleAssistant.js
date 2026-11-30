@@ -6,7 +6,7 @@ function isUpcomingSchedulesRequest(message) {
   return (
     typeof message === "string" &&
     /\b(?:schedule|schedules|scheduled)\b/i.test(message) &&
-    /\b(?:upcoming|coming up|next|future|any|all|what|show|list)\b/i.test(message)
+    /\b(?:upcoming|coming up|next|future|all|what|show|list)\b/i.test(message)
   );
 }
 

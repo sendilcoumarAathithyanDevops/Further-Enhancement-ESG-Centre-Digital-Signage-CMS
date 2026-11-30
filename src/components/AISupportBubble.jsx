@@ -13,18 +13,39 @@ const TEMPLATE_CHOICES = [
   { label: "Video presentation", category: "general" },
 ];
 const PROMPT_STARTERS = {
-  schedule:
-    "Help me plan a content schedule for [project or campaign]. Suggest a posting cadence, dates, times, and content themes; ask me for any missing details. Do not save it yet.",
   content:
     "Help me create concise digital-signage content for [topic or campaign], with a headline, short body, and call to action.",
   format:
     "Format this for a digital-signage slide with a short headline, concise body, and clear call to action: [paste content]",
 };
 
+const WEEKDAY_OPTIONS = [
+  { value: "monday", label: "Mon" },
+  { value: "tuesday", label: "Tue" },
+  { value: "wednesday", label: "Wed" },
+  { value: "thursday", label: "Thu" },
+  { value: "friday", label: "Fri" },
+  { value: "saturday", label: "Sat" },
+  { value: "sunday", label: "Sun" },
+];
+
+function getEmptyScheduleDraft() {
+  return {
+    monitorId: "",
+    projectId: "",
+    scheduleType: "once",
+    startAt: "",
+    endAt: "",
+    startDate: "",
+    startTime: "",
+    endTime: "",
+    repeatDays: [],
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    notes: "",
+  };
+}
+
 function getFollowUpPrompt(text) {
-  if (/\b(?:schedule|scheduling|calendar|cadence)\b/i.test(text)) {
-    return "Refine the schedule plan with the project, target display, dates, and preferred posting times.";
-  }
   if (/\b(?:content|caption|headline|title|copy|format)\b/i.test(text)) {
     return "Revise your previous draft to be clearer and more concise for a digital-signage slide.";
   }
@@ -56,6 +77,15 @@ export default function AISupportBubble() {
   const [loading, setLoading] = useState(false);
   const [templateFlow, setTemplateFlow] = useState(null);
   const [pendingTemplateUse, setPendingTemplateUse] = useState(null);
+  const [scheduleFlow, setScheduleFlow] = useState(false);
+  const [scheduleLoading, setScheduleLoading] = useState(false);
+  const [scheduleSaving, setScheduleSaving] = useState(false);
+  const [scheduleError, setScheduleError] = useState("");
+  const [scheduleOptions, setScheduleOptions] = useState({
+    monitors: [],
+    projects: [],
+  });
+  const [scheduleDraft, setScheduleDraft] = useState(getEmptyScheduleDraft);
   const [messages, setMessages] = useState([
     {
       role: "assistant",
@@ -67,6 +97,204 @@ export default function AISupportBubble() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, loading, open]);
+
+  const selectedScheduleMonitor = scheduleOptions.monitors.find(
+    (monitor) => String(monitor.monitor_id) === scheduleDraft.monitorId
+  );
+  const compatibleScheduleProjects = scheduleOptions.projects.filter(
+    (project) =>
+      project.category !== "default" &&
+      selectedScheduleMonitor?.monitor_category !== "default" &&
+      project.category === selectedScheduleMonitor?.monitor_category
+  );
+  const supportToolsDisabled =
+    loading ||
+    scheduleLoading ||
+    scheduleSaving ||
+    scheduleFlow ||
+    Boolean(templateFlow) ||
+    Boolean(pendingTemplateUse);
+
+  const startScheduleFlow = async () => {
+    if (getStoredUserRole() !== "admin") {
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content:
+            "Only administrators can create content schedules. Please ask an administrator to create this schedule.",
+        },
+      ]);
+      return;
+    }
+
+    setScheduleLoading(true);
+    setScheduleError("");
+    try {
+      const [monitorResponse, projectResponse] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/admin/scheduler/monitors`, {
+          credentials: "include",
+          headers: { Accept: "application/json" },
+        }),
+        fetch(`${API_BASE_URL}/api/projects`, {
+          credentials: "include",
+          headers: { Accept: "application/json" },
+        }),
+      ]);
+      const monitorData = await monitorResponse.json();
+      const projectData = await projectResponse.json();
+      if (!monitorResponse.ok) {
+        throw new Error(monitorData?.message || "Unable to load displays.");
+      }
+      if (!projectResponse.ok) {
+        throw new Error(projectData?.message || "Unable to load projects.");
+      }
+
+      setScheduleOptions({
+        monitors: Array.isArray(monitorData.monitors) ? monitorData.monitors : [],
+        projects: Array.isArray(projectData) ? projectData : [],
+      });
+      setScheduleDraft(getEmptyScheduleDraft());
+      setScheduleFlow(true);
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content:
+            "Choose a display and published project, set the schedule times, and optionally add notes.",
+          scheduleForm: true,
+        },
+      ]);
+    } catch (error) {
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: error.message || "Unable to start schedule setup.",
+        },
+      ]);
+    } finally {
+      setScheduleLoading(false);
+    }
+  };
+
+  const updateScheduleDraft = (field, value) => {
+    setScheduleDraft((current) => ({
+      ...current,
+      [field]: value,
+      ...(field === "monitorId" ? { projectId: "" } : {}),
+    }));
+    setScheduleError("");
+  };
+
+  const cancelScheduleFlow = () => {
+    setScheduleFlow(false);
+    setScheduleError("");
+    setMessages((current) =>
+      current.map((message) =>
+        message.scheduleForm
+          ? {
+              ...message,
+              content: "Schedule setup cancelled.",
+              scheduleForm: false,
+            }
+          : message
+      )
+    );
+  };
+
+  const createSchedule = async (event) => {
+    event.preventDefault();
+    if (scheduleSaving) return;
+
+    let payload = {
+      monitorId: Number(scheduleDraft.monitorId),
+      projectId: Number(scheduleDraft.projectId),
+      notes: scheduleDraft.notes.trim(),
+    };
+
+    if (scheduleDraft.scheduleType === "weekly") {
+      if (!scheduleDraft.repeatDays.length) {
+        setScheduleError("Choose at least one day for the weekly schedule.");
+        return;
+      }
+      if (scheduleDraft.endTime <= scheduleDraft.startTime) {
+        setScheduleError("The end time must be after the start time.");
+        return;
+      }
+      payload = {
+        ...payload,
+        scheduleType: "weekly",
+        startDate: scheduleDraft.startDate,
+        startTime: scheduleDraft.startTime,
+        endTime: scheduleDraft.endTime,
+        repeatDays: scheduleDraft.repeatDays,
+        timeZone: scheduleDraft.timeZone,
+      };
+    } else {
+      const startAt = new Date(scheduleDraft.startAt);
+      const endAt = new Date(scheduleDraft.endAt);
+      if (
+        Number.isNaN(startAt.getTime()) ||
+        Number.isNaN(endAt.getTime()) ||
+        endAt <= startAt
+      ) {
+        setScheduleError("The end time must be after the start time.");
+        return;
+      }
+      payload = {
+        ...payload,
+        startAt: startAt.toISOString(),
+        endAt: endAt.toISOString(),
+      };
+    }
+
+    setScheduleSaving(true);
+    setScheduleError("");
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/admin/schedules`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.message || "Unable to create the schedule.");
+      }
+
+      const monitor = scheduleOptions.monitors.find(
+        (option) => String(option.monitor_id) === scheduleDraft.monitorId
+      );
+      const project = scheduleOptions.projects.find(
+        (option) => String(option.project_id) === scheduleDraft.projectId
+      );
+      setScheduleFlow(false);
+      setMessages((current) => [
+        ...current.map((message) =>
+          message.scheduleForm
+            ? {
+                ...message,
+                content: "Schedule details submitted.",
+                scheduleForm: false,
+              }
+            : message
+        ),
+        {
+          role: "assistant",
+          content: `Schedule created for ${monitor?.monitor_name || "the selected display"} using ${project?.name || "the selected project"}.`,
+          tool: { label: "Schedule created" },
+        },
+      ]);
+    } catch (error) {
+      setScheduleError(error.message || "Unable to create the schedule.");
+    } finally {
+      setScheduleSaving(false);
+    }
+  };
 
   const sendMessage = async (event) => {
     event.preventDefault();
@@ -285,36 +513,36 @@ export default function AISupportBubble() {
           <nav className="ai-support-tools" aria-label="Available AI tools">
             <button
               type="button"
-              onClick={() => setInput(PROMPT_STARTERS.schedule)}
-              disabled={loading || Boolean(templateFlow) || Boolean(pendingTemplateUse)}
+              onClick={startScheduleFlow}
+              disabled={supportToolsDisabled}
             >
               Make a schedule
             </button>
             <button
               type="button"
               onClick={() => setInput("Create a template")}
-              disabled={loading || Boolean(templateFlow) || Boolean(pendingTemplateUse)}
+              disabled={supportToolsDisabled}
             >
               Make a template
             </button>
             <button
               type="button"
               onClick={() => setInput(PROMPT_STARTERS.content)}
-              disabled={loading || Boolean(templateFlow) || Boolean(pendingTemplateUse)}
+              disabled={supportToolsDisabled}
             >
               Make content
             </button>
             <button
               type="button"
               onClick={() => setInput(PROMPT_STARTERS.format)}
-              disabled={loading || Boolean(templateFlow) || Boolean(pendingTemplateUse)}
+              disabled={supportToolsDisabled}
             >
               Format content
             </button>
             <button
               type="button"
               onClick={() => setInput("Show me all upcoming content schedules.")}
-              disabled={loading || Boolean(templateFlow) || Boolean(pendingTemplateUse)}
+              disabled={supportToolsDisabled}
             >
               Upcoming schedules
             </button>
@@ -323,9 +551,7 @@ export default function AISupportBubble() {
                 <button
                   type="button"
                   onClick={() => setInput("Which screens need attention?")}
-                  disabled={
-                    loading || Boolean(templateFlow) || Boolean(pendingTemplateUse)
-                  }
+                  disabled={supportToolsDisabled}
                 >
                   Display status
                 </button>
@@ -334,9 +560,7 @@ export default function AISupportBubble() {
                   onClick={() =>
                     setInput("Summarise the admin dashboard and recent project activity.")
                   }
-                  disabled={
-                    loading || Boolean(templateFlow) || Boolean(pendingTemplateUse)
-                  }
+                  disabled={supportToolsDisabled}
                 >
                   Dashboard summary
                 </button>
@@ -349,7 +573,7 @@ export default function AISupportBubble() {
                   "Suggest three concise ESG captions for an environmental sustainability project."
                 )
               }
-              disabled={loading || Boolean(templateFlow) || Boolean(pendingTemplateUse)}
+              disabled={supportToolsDisabled}
             >
               ESG captions
             </button>
@@ -358,7 +582,7 @@ export default function AISupportBubble() {
               onClick={() =>
                 setInput("Suggest three short title options for an ESG campaign.")
               }
-              disabled={loading || Boolean(templateFlow) || Boolean(pendingTemplateUse)}
+              disabled={supportToolsDisabled}
             >
               ESG titles
             </button>
@@ -395,6 +619,206 @@ export default function AISupportBubble() {
                       </button>
                     ))}
                   </div>
+                )}
+                {message.scheduleForm && scheduleFlow && (
+                  <form
+                    className="ai-support-schedule-form"
+                    onSubmit={createSchedule}
+                  >
+                    <label>
+                      Display
+                      <select
+                        value={scheduleDraft.monitorId}
+                        onChange={(event) =>
+                          updateScheduleDraft("monitorId", event.target.value)
+                        }
+                        required
+                        disabled={scheduleSaving}
+                      >
+                        <option value="">Select a display</option>
+                        {scheduleOptions.monitors.map((monitor) => (
+                          <option key={monitor.monitor_id} value={monitor.monitor_id}>
+                            {monitor.monitor_name}
+                          </option>
+                        ))}
+                      </select>
+                      {scheduleOptions.monitors.length === 0 && (
+                        <small>No displays are available to schedule.</small>
+                      )}
+                    </label>
+                    <label>
+                      Project
+                      <select
+                        value={scheduleDraft.projectId}
+                        onChange={(event) =>
+                          updateScheduleDraft("projectId", event.target.value)
+                        }
+                        required
+                        disabled={scheduleSaving || !scheduleDraft.monitorId}
+                      >
+                        <option value="">Select a project</option>
+                        {compatibleScheduleProjects.map((project) => (
+                          <option key={project.project_id} value={project.project_id}>
+                            {project.name}
+                          </option>
+                        ))}
+                      </select>
+                      {scheduleDraft.monitorId &&
+                        compatibleScheduleProjects.length === 0 && (
+                          <small>
+                            No published projects are available for this display category.
+                          </small>
+                        )}
+                    </label>
+                    <label className="ai-support-schedule-repeat">
+                      <input
+                        type="checkbox"
+                        checked={scheduleDraft.scheduleType === "weekly"}
+                        onChange={(event) =>
+                          updateScheduleDraft(
+                            "scheduleType",
+                            event.target.checked ? "weekly" : "once"
+                          )
+                        }
+                        disabled={scheduleSaving}
+                      />
+                      Repeat weekly
+                    </label>
+                    {scheduleDraft.scheduleType === "weekly" ? (
+                      <>
+                        <label>
+                          First occurrence date
+                          <input
+                            type="date"
+                            value={scheduleDraft.startDate}
+                            onChange={(event) =>
+                              updateScheduleDraft("startDate", event.target.value)
+                            }
+                            required
+                            disabled={scheduleSaving}
+                          />
+                        </label>
+                        <div className="ai-support-schedule-grid">
+                          <label>
+                            Starts
+                            <input
+                              type="time"
+                              value={scheduleDraft.startTime}
+                              onChange={(event) =>
+                                updateScheduleDraft("startTime", event.target.value)
+                              }
+                              required
+                              disabled={scheduleSaving}
+                            />
+                          </label>
+                          <label>
+                            Ends
+                            <input
+                              type="time"
+                              value={scheduleDraft.endTime}
+                              onChange={(event) =>
+                                updateScheduleDraft("endTime", event.target.value)
+                              }
+                              required
+                              disabled={scheduleSaving}
+                            />
+                          </label>
+                        </div>
+                        <fieldset className="ai-support-schedule-weekdays">
+                          <legend>Repeat on</legend>
+                          <div>
+                            {WEEKDAY_OPTIONS.map((day) => {
+                              const selected = scheduleDraft.repeatDays.includes(
+                                day.value
+                              );
+                              return (
+                                <button
+                                  key={day.value}
+                                  type="button"
+                                  aria-pressed={selected}
+                                  className={selected ? "is-selected" : ""}
+                                  onClick={() =>
+                                    updateScheduleDraft(
+                                      "repeatDays",
+                                      selected
+                                        ? scheduleDraft.repeatDays.filter(
+                                            (value) => value !== day.value
+                                          )
+                                        : [...scheduleDraft.repeatDays, day.value]
+                                    )
+                                  }
+                                  disabled={scheduleSaving}
+                                >
+                                  {day.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </fieldset>
+                        <small>
+                          Repeats every selected day with no end date. Times use{" "}
+                          {scheduleDraft.timeZone}.
+                        </small>
+                      </>
+                    ) : (
+                      <div className="ai-support-schedule-grid">
+                        <label>
+                          Starts
+                          <input
+                            type="datetime-local"
+                            value={scheduleDraft.startAt}
+                            onChange={(event) =>
+                              updateScheduleDraft("startAt", event.target.value)
+                            }
+                            required
+                            disabled={scheduleSaving}
+                          />
+                        </label>
+                        <label>
+                          Ends
+                          <input
+                            type="datetime-local"
+                            value={scheduleDraft.endAt}
+                            onChange={(event) =>
+                              updateScheduleDraft("endAt", event.target.value)
+                            }
+                            required
+                            disabled={scheduleSaving}
+                          />
+                        </label>
+                      </div>
+                    )}
+                    <label>
+                      Notes <span>(optional)</span>
+                      <textarea
+                        value={scheduleDraft.notes}
+                        onChange={(event) =>
+                          updateScheduleDraft("notes", event.target.value)
+                        }
+                        maxLength={500}
+                        rows={2}
+                        disabled={scheduleSaving}
+                      />
+                    </label>
+                    {scheduleError && (
+                      <p className="ai-support-schedule-error" role="alert">
+                        {scheduleError}
+                      </p>
+                    )}
+                    <div className="ai-support-confirmation">
+                      <button type="submit" disabled={scheduleSaving}>
+                        {scheduleSaving ? "Creating..." : "Create schedule"}
+                      </button>
+                      <button
+                        type="button"
+                        className="ai-support-confirmation-cancel"
+                        onClick={cancelScheduleFlow}
+                        disabled={scheduleSaving}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
                 )}
                 {message.confirmation === "create-template" && (
                   <div className="ai-support-confirmation">
@@ -453,6 +877,11 @@ export default function AISupportBubble() {
                 Thinking...
               </div>
             )}
+            {scheduleLoading && (
+              <div className="ai-support-message ai-support-message--assistant ai-support-message--typing">
+                Loading display and project options...
+              </div>
+            )}
             <div ref={messagesEndRef} />
           </div>
 
@@ -471,6 +900,8 @@ export default function AISupportBubble() {
               maxLength={2000}
               disabled={
                 loading ||
+                scheduleLoading ||
+                scheduleFlow ||
                 templateFlow?.step === "confirm" ||
                 Boolean(pendingTemplateUse)
               }
@@ -479,6 +910,8 @@ export default function AISupportBubble() {
               type="submit"
               disabled={
                 loading ||
+                scheduleLoading ||
+                scheduleFlow ||
                 templateFlow?.step === "confirm" ||
                 Boolean(pendingTemplateUse) ||
                 !input.trim()
