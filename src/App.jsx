@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   BrowserRouter,
   Routes,
@@ -42,6 +42,35 @@ function AppWrapper() {
   const location = useLocation();
 
   const [isOpen, setIsOpen] = useState(true);
+  const [themeMode, setThemeMode] = useState(() => {
+    const savedTheme = localStorage.getItem("theme-preference");
+    return ["light", "dark"].includes(savedTheme) ? savedTheme : "system";
+  });
+
+  useEffect(() => {
+    const colorScheme = window.matchMedia("(prefers-color-scheme: dark)");
+    const applyTheme = () => {
+      const theme =
+        themeMode === "system"
+          ? colorScheme.matches
+            ? "dark"
+            : "light"
+          : themeMode;
+
+      document.documentElement.dataset.theme = theme;
+    };
+
+    applyTheme();
+    if (themeMode === "system") {
+      colorScheme.addEventListener("change", applyTheme);
+    }
+
+    return () => colorScheme.removeEventListener("change", applyTheme);
+  }, [themeMode]);
+
+  useEffect(() => {
+    localStorage.setItem("theme-preference", themeMode);
+  }, [themeMode]);
 
   const isAuthPage =
     location.pathname === "/" ||
@@ -69,25 +98,32 @@ function AppWrapper() {
 
   if (isDisplayPage) {
     return (
-      <Routes>
-        <Route path="/display/:tokenCode" element={<DisplayScreen />} />
-        <Route
-          path="/category-display"
-          element={
-            <ProtectedRoute allowedRoles={["producer", "admin"]}>
-              <CategoryDisplayScreen />
-            </ProtectedRoute>
-          }
-        />
-        <Route path="*" element={<Navigate to="/login" replace />} />
-      </Routes>
+      <div className="theme-root">
+        <Routes>
+          <Route path="/display/:tokenCode" element={<DisplayScreen />} />
+          <Route
+            path="/category-display"
+            element={
+              <ProtectedRoute allowedRoles={["producer", "admin"]}>
+                <CategoryDisplayScreen />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="*" element={<Navigate to="/login" replace />} />
+        </Routes>
+      </div>
     );
   }
 
   return (
-    <div className="app">
+    <div className="app theme-root">
       {!isAuthPage && (
-        <Navbar isOpen={isOpen} setIsOpen={setIsOpen} />
+        <Navbar
+          isOpen={isOpen}
+          setIsOpen={setIsOpen}
+          themeMode={themeMode}
+          setThemeMode={setThemeMode}
+        />
       )}
 
       <div

@@ -47,15 +47,17 @@ DB_FALLBACK_SSL=false
 
 Create the local database and import `FYP CMS System Database.sql` into it before starting the backend. The backend first checks the primary, then the local SQL fallback, and uses its JSON file store only if neither SQL database is available. If it switches to the local database after startup, it stays on that database until the backend restarts.
 
-Before updating an existing database, back it up. From the project root, run these additive migrations for project previews, the display power scheduler, and the Default display category:
+Before updating an existing database, back it up. From the project root, run these additive migrations for project previews, the display power scheduler, the Default display category, and the configurable fallback project:
 
 ```powershell
 node Backend/migrations/add-monitor-playlist-pages.js
 node Backend/migrations/add-display-power-schedules.js
 node Backend/migrations/add-default-monitor-category.js
+node Backend/migrations/add-display-fallback-project.js
 ```
 
 They use the SQL connection in `Backend/.env` and are safe to re-run. Do not re-import `FYP CMS System Database.sql` over a database containing data; the dump includes `DROP TABLE` statements.
+The fallback-project migration seeds the published Default-category “Welcome Page” when available. Administrators can change the fallback project in Display Manager.
 
 When using MySQL, run the additive media catalog and audit log migration before using the Media Library or performing uploads. The JSON fallback store creates these records automatically.
 
@@ -97,12 +99,13 @@ AI Support runs locally through Ollama; the browser sends requests to the CMS ba
    ```env
    OLLAMA_URL=http://localhost:11434
    OLLAMA_SUPPORT_MODEL=bonsai-2
+   OLLAMA_KEEP_ALIVE=10m
    ```
 
 4. Start the backend with `npm run start:backend`, then the React app with `npm start`.
 5. Sign in as a producer or administrator and open AI Support.
 
-AI requests use CPU inference to avoid GPU/CUDA incompatibilities. This works on machines where Ollama's GPU backend cannot run, but may be slower. To use a different local model, pull it with `ollama pull <model>` and set `OLLAMA_SUPPORT_MODEL` to that model name.
+AI requests use CPU inference because the installed Ollama CUDA runtime fails on this machine; keeping CPU inference avoids GPU-generation errors. Support replies are capped at 384 generated tokens, template generation at 2048 tokens, and only the latest 12 chat messages are sent to reduce unnecessary generation and prompt-processing time. The model stays loaded for 10 minutes by default to avoid repeated cold starts; adjust `OLLAMA_KEEP_ALIVE` if you need to trade memory use for load time. For faster responses, a smaller local model can be pulled with `ollama pull <model>` and selected with `OLLAMA_SUPPORT_MODEL`.
 
 ### AI assistant tools and permissions
 

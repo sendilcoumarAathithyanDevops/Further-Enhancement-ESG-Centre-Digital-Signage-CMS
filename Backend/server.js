@@ -10,8 +10,14 @@ const db = require("./db");
 const { validateProjectLayout } = require("./layoutValidation");
 const { registerSchedulerDisplayFeatures } = require("./schedulerDisplay");
 const {
+  DEFAULT_FALLBACK_PROJECT_NAME,
+  getDisplayFallbackProject,
+  isPublishedFallbackProject,
+  removeFallbackProjectAssignments,
+} = require("./displayFallback");
+const {
   isProjectCategoryAllowed,
-  isProjectCategoryCompatible,
+  isProjectCategoryAssignable,
 } = require("./categoryPolicy");
 const {
   sendSignupVerificationEmail,
@@ -23,6 +29,11 @@ const http = require("http");
 const { Server } = require("socket.io");
 const os = require("os");
 const templateRoutes = require("./routes/templateRoutes");
+const {
+  formatUpcomingSchedules,
+  isUpcomingSchedulesRequest,
+  loadUpcomingSchedules,
+} = require("./aiScheduleAssistant");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -1308,7 +1319,7 @@ app.post("/ai-support/chat", async (req, res) => {
       typeof message.content === "string" &&
       message.content.trim()
     )
-    .slice(-20)
+    .slice(-12)
     .map((message) => ({
       role: message.role,
       content: message.content.trim(),
@@ -1336,6 +1347,32 @@ app.post("/ai-support/chat", async (req, res) => {
     /\b(?:dashboard|overview|summary|statistics|stats|users?|projects?|drafts?|published|archived|displays?|monitors?|screens?)\b/i.test(
       latestUserMessage || ""
     );
+
+  if (isUpcomingSchedulesRequest(latestUserMessage)) {
+    try {
+      const rows = await loadUpcomingSchedules(db);
+      const result = formatUpcomingSchedules(rows, req.body.timeZone);
+      return res.json({
+        success: true,
+        message: result.message,
+        tool: {
+          name: "upcoming_content_schedules",
+          label: "Upcoming schedules",
+        },
+        data: {
+          count: result.schedules.length,
+          truncated: result.truncated,
+          schedules: result.schedules,
+        },
+      });
+    } catch (error) {
+      console.error("AI upcoming schedules query error:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to retrieve upcoming schedules right now.",
+      });
+    }
+  }
 
   if (asksForDisplayStatus) {
     if (user.role !== "admin") {
@@ -1453,13 +1490,13 @@ app.post("/ai-support/chat", async (req, res) => {
       body: JSON.stringify({
         model: process.env.OLLAMA_SUPPORT_MODEL || "bonsai-2",
         stream: false,
+        keep_alive: process.env.OLLAMA_KEEP_ALIVE || "10m",
         think: false,
-        options: { num_gpu: 0 },
+        options: { num_gpu: 0, num_predict: 384 },
         messages: [
           {
             role: "system",
-            content:
-              "You are the support assistant for the CMS content management system. Give concise, helpful guidance for producers and administrators. Offer short, original ESG title and caption suggestions when asked, but do not save or publish them. Do not claim to know live display status unless display data is provided. When an administrator dashboard snapshot is provided, use only its facts and disclose its sync time. Do not claim to perform actions that require account access. Delete operations are not available through this assistant; never claim to delete or offer a delete action. If the user asks how to create, make, or generate a template, do not give generic instructions for manually creating one in the CMS. Tell them AI Support can build it, ask what kind of template they want, and offer Environmental project, Community or social impact, Governance or policy, Event announcement, or Video presentation.",
+            content: `You are the support assistant embedded in the CMS. The signed-in user's role is ${user.role}. Give concise, helpful guidance for producers and administrators. Do not make a blanket claim that you cannot access the CMS account; describe only the specific CMS data and actions available in this chat. Use server-provided schedule results when present. Display status and dashboard data are administrator-only and must come from the server-provided results; do not invent live data. The chat can draft signage content and ESG copy, but it does not save or publish that content. For schedule requests, help prepare a practical plan and ask for missing project, display, timeframe, or cadence details; do not claim a schedule has been saved. Administrators can enter approved plans in Content Scheduler, while producers may need an administrator to save them. AI Support can generate a reusable template through its explicit confirmation flow; when asked, help collect the template type and requirements rather than saying you cannot create one. Offer Environmental project, Community or social impact, Governance or policy, Event announcement, or Video presentation as template types. Format responses using readable Markdown with headings, **bold**, *italic*, <u>underlined</u> text, lists, and paragraphs. Do not wrap the whole answer in a code block. Delete operations are not available through this assistant; never claim to delete or offer a delete action.`,
           },
           ...(dashboardContext
             ? [{ role: "system", content: dashboardContext }]
@@ -4305,10 +4342,10 @@ app.post("/monitors", requireAdmin, async (req, res) => {
       });
     }
 
-    if (!VALID_MONITOR_CATEGORIES.has(category)) {
+    if (!VALID_CATEGORIES.has(category)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid category.",
+        message: "Displays must use Environmental, Social, or Governance category.",
       });
     }
 
@@ -4402,39 +4439,30 @@ app.get("/api/display-manager/projects", requireAdmin, async (req, res) => {
             'canvas_order', c.canvas_order,
             'name', c.name
           )
-        ) AS pages,
-        mpi.monitor_id AS assigned_monitor_id,
-        m.monitor_name AS assigned_monitor_name
+        ) AS pages
       FROM projects p
 
       LEFT JOIN canvases c
         ON p.project_id = c.project_id
 
-      LEFT JOIN monitor_playlist_items mpi
-        ON p.project_id = mpi.project_id
-        AND mpi.is_active = TRUE
-
-      LEFT JOIN monitors m
-        ON mpi.monitor_id = m.monitor_id
-
       WHERE p.is_template = FALSE
         AND p.status = 'published'
-        AND (? = 'default' OR p.category = ? OR p.category = 'default')
+        AND p.category = ?
+        AND p.category <> 'default'
 
       GROUP BY
         p.project_id,
         p.name,
         p.description,
         p.category,
-        p.status,
-        mpi.monitor_id,
-        m.monitor_name
+        p.status
 
       ORDER BY p.updated_at DESC
       `,
-      [category, category]
+      [category]
     );
 
+    const fallbackProject = await getDisplayFallbackProject(db);
     // Convert JSON string to object
     const formattedProjects = projects.map((project) => {
 
@@ -4458,7 +4486,9 @@ app.get("/api/display-manager/projects", requireAdmin, async (req, res) => {
         pages
       };
 
-    });
+    }).filter(
+      (project) => Number(project.project_id) !== Number(fallbackProject?.project_id)
+    );
 
     return res.json({
       success: true,
@@ -4471,6 +4501,115 @@ app.get("/api/display-manager/projects", requireAdmin, async (req, res) => {
       success: false,
       message: "Unable to load projects.",
     });
+  }
+});
+
+app.get("/api/admin/display-fallback", requireAdmin, async (req, res) => {
+  try {
+    const [projectRows] = await db.query(
+      `SELECT project_id, name, category, status, is_template
+       FROM projects
+       WHERE category = ? AND status = ?
+       ORDER BY name ASC, project_id ASC`,
+      ["default", "published"]
+    );
+    const projects = projectRows.filter(isPublishedFallbackProject);
+    const [settings] = await db.query(
+      `SELECT project_id
+       FROM display_fallback_settings
+       WHERE setting_id = ?
+       LIMIT 1`,
+      [1]
+    );
+    const selectedProjectId = settings.length > 0
+      ? settings[0].project_id
+      : projects.find((project) => project.name === DEFAULT_FALLBACK_PROJECT_NAME)?.project_id;
+    const selectedProject = projects.find(
+      (project) => Number(project.project_id) === Number(selectedProjectId)
+    );
+
+    return res.json({
+      success: true,
+      projects: projects.map(({ project_id, name }) => ({ project_id, name })),
+      fallbackProjectId: selectedProject?.project_id ?? "",
+      warning: settings.length > 0 && !selectedProject
+        ? "The saved fallback is no longer a published Default project. Choose and save a replacement."
+        : "",
+    });
+  } catch (error) {
+    console.error("Get display fallback settings error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to load fallback project settings.",
+    });
+  }
+});
+
+app.put("/api/admin/display-fallback", requireAdmin, async (req, res) => {
+  const projectId = Number(req.body?.projectId);
+  if (!Number.isInteger(projectId) || projectId <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: "Select a valid fallback project.",
+    });
+  }
+
+  let connection;
+  try {
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+    const [projectRows] = await connection.query(
+      `SELECT project_id, category, status, is_template
+       FROM projects
+       WHERE project_id = ?
+       LIMIT 1
+       FOR UPDATE`,
+      [projectId]
+    );
+    const project = projectRows.find(isPublishedFallbackProject);
+    if (!project) {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: "Fallback must be a published, non-template Default project.",
+      });
+    }
+
+    const cleanup = await removeFallbackProjectAssignments(connection, projectId);
+    await connection.query(
+      "DELETE FROM display_fallback_settings WHERE setting_id = ?",
+      [1]
+    );
+    await connection.query(
+      `INSERT INTO display_fallback_settings (setting_id, project_id)
+       VALUES (?, ?)`,
+      [1, projectId]
+    );
+    await connection.commit();
+    req.app.get("io").emit("playlist-updated", {
+      fallbackProjectId: projectId,
+      updatedAt: new Date().toISOString(),
+    });
+    req.app.get("io").emit("scheduler-data-updated", {
+      fallbackProjectId: projectId,
+      cancelledSchedules: cleanup.cancelledSchedules,
+    });
+    return res.json({
+      success: true,
+      fallbackProjectId: projectId,
+      removedPlaylistAssignments: cleanup.removedPlaylistAssignments,
+      cancelledSchedules: cleanup.cancelledSchedules,
+      message: "Fallback project saved and reserved from display assignments.",
+    });
+  } catch (error) {
+    if (connection) await connection.rollback().catch(() => {});
+    console.error("Save display fallback settings error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to save fallback project settings.",
+    });
+  } finally {
+    if (connection) connection.release();
   }
 });
 
@@ -4648,6 +4787,18 @@ app.put("/api/monitors/:monitorId/playlist", requireAdmin, async (req, res) => {
       });
     }
 
+    const fallbackProject = await getDisplayFallbackProject(connection);
+    if (
+      fallbackProject &&
+      uniqueProjectIds.includes(Number(fallbackProject.project_id))
+    ) {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: "The selected fallback project cannot be assigned to a display playlist.",
+      });
+    }
+
     if (uniqueProjectIds.length > 0) {
       const placeholders = uniqueProjectIds.map(() => "?").join(",");
 
@@ -4656,6 +4807,7 @@ app.put("/api/monitors/:monitorId/playlist", requireAdmin, async (req, res) => {
         SELECT project_id, category, status, is_template
         FROM projects
         WHERE project_id IN (${placeholders})
+        FOR UPDATE
         `,
         uniqueProjectIds
       );
@@ -4685,42 +4837,13 @@ app.put("/api/monitors/:monitorId/playlist", requireAdmin, async (req, res) => {
           });
         }
 
-        if (!isProjectCategoryCompatible(project.category, monitor.monitor_category)) {
+        if (!isProjectCategoryAssignable(project.category, monitor.monitor_category)) {
           await connection.rollback();
           return res.status(400).json({
             success: false,
-            message: "Project category must match the monitor category or be Default.",
+            message: "Project category must match the display category. Default projects are reserved for fallback.",
           });
         }
-      }
-    }
-
-    // Prevent project from being used by another monitor
-    if (uniqueProjectIds.length > 0) {
-      const placeholders = uniqueProjectIds.map(() => "?").join(",");
-
-      const [existingAssignments] = await connection.query(
-        `
-    SELECT
-      mpi.project_id,
-      m.monitor_name
-    FROM monitor_playlist_items mpi
-    JOIN monitors m
-      ON mpi.monitor_id = m.monitor_id
-    WHERE mpi.project_id IN (${placeholders})
-      AND mpi.monitor_id <> ?
-      AND mpi.is_active = TRUE
-    LIMIT 1
-    `,
-        [...uniqueProjectIds, monitorId]
-      );
-
-      if (existingAssignments.length > 0) {
-        await connection.rollback();
-        return res.status(409).json({
-          success: false,
-          message: `This project is already assigned to ${existingAssignments[0].monitor_name}.`,
-        });
       }
     }
 
@@ -4868,7 +4991,7 @@ app.get("/api/monitor-display/:tokenCode", async (req, res) => {
 
     const monitor = monitorRows[0];
 
-    const [playlistRows] = await db.query(
+    let [playlistRows] = await db.query(
       `
       SELECT
         mpi.playlist_item_id,
@@ -4889,6 +5012,58 @@ app.get("/api/monitor-display/:tokenCode", async (req, res) => {
       `,
       [monitor.monitor_id]
     );
+
+    if (playlistRows.length === 1 && playlistRows[0].category === "default") {
+      const fallbackProject = await getDisplayFallbackProject(db);
+      if (!fallbackProject) {
+        throw new Error("No published Default fallback project has been configured.");
+      }
+      playlistRows = [{
+        ...fallbackProject,
+        project_name: fallbackProject.name,
+        display_order: playlistRows[0].display_order,
+      }];
+    }
+
+    if (playlistRows.length === 0) {
+      const [activeSchedules] = await db.query(
+        `SELECT project_id
+         FROM monitor_schedules
+         WHERE monitor_id = ? AND status = 'active'
+         ORDER BY start_at DESC, schedule_id DESC
+         LIMIT 1`,
+        [monitor.monitor_id]
+      );
+
+      const isScheduleActive = activeSchedules.length > 0;
+      let fallbackProjects;
+      if (isScheduleActive) {
+        [fallbackProjects] = await db.query(
+            `SELECT project_id, name AS project_name, description, category, status
+             FROM projects
+             WHERE project_id = ? AND status = 'published'
+             LIMIT 1`,
+            [activeSchedules[0].project_id]
+          );
+      } else {
+        const fallbackProject = await getDisplayFallbackProject(db);
+        fallbackProjects = fallbackProject ? [fallbackProject] : [];
+      }
+
+      if (fallbackProjects.length !== 1) {
+        throw new Error(
+          isScheduleActive
+            ? "The active scheduled project is unavailable."
+            : "No published Default fallback project has been configured."
+        );
+      }
+
+      playlistRows = [{
+        ...fallbackProjects[0],
+        project_name: fallbackProjects[0].project_name || fallbackProjects[0].name,
+        display_order: 1,
+      }];
+    }
 
     const playlist = [];
 

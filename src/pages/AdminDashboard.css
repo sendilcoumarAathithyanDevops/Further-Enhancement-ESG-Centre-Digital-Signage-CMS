@@ -22,24 +22,24 @@
 .admin-section-heading > div > span {
   display: block;
   margin-bottom: 8px;
-  color: #4f7d5d;
+  color: #2d6a41;
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
-.admin-dashboard-header h1 {
+.admin-dashboard-page .admin-dashboard-header h1 {
   margin: 0 0 10px;
-  color: #17241b;
+  color: #143323;
   font-size: clamp(30px, 4vw, 46px);
   line-height: 1.1;
 }
 
-.admin-dashboard-header p {
+.admin-dashboard-page .admin-dashboard-header p {
   max-width: 680px;
   margin: 0 0 15px;
-  color: #617068;
+  color: #3f5b48;
   font-size: 17px;
 }
 
@@ -48,7 +48,7 @@
   align-items: center;
   border-radius: 999px;
   background: rgba(102, 169, 122, 0.12);
-  color: #376748;
+  color: #205b35;
   font-size: 13px;
   font-weight: 700;
   padding: 8px 12px;
@@ -60,7 +60,7 @@
   align-items: center;
   border-radius: 999px;
   background: rgba(102, 169, 122, 0.12);
-  color: #376748;
+  color: #205b35;
   font-size: 13px;
   font-weight: 700;
   padding: 8px 12px;

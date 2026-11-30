@@ -118,7 +118,7 @@ function SharedWithMe() {
         </div>
 
         {!loading && !error && projects.length === 0 && (
-          <div className="canvas-empty-state">
+          <div className="canvas-empty-state shared-empty-state">
             <h2>Nothing shared with you yet</h2>
             <p>When another producer shares a project with you, it will appear here.</p>
           </div>

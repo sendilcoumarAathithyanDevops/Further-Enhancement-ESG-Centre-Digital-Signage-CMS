@@ -55,7 +55,7 @@ function LayoutValidationModal({
           ) : (
             <button
               type="button"
-              className="editor-modal-button editor-modal-button--primary"
+              className="editor-modal-button editor-modal-button--primary layout-validation-modal__publish-button"
               onClick={onPublish}
               disabled={publishing}
             >

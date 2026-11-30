@@ -6,6 +6,7 @@ body {
   margin: 0;
   font-family: Arial, Helvetica, sans-serif;
   background: #f4f6f5;
+  color: #14532d;
 }
 
 .app {
@@ -131,6 +132,191 @@ body {
   color: #4f7d5d;
   font-size: 16px;
   font-weight: 700;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+html[data-theme="dark"] body {
+  background: #111827;
+  color: #e5e7eb;
+}
+
+html[data-theme="dark"] .main-content {
+  background: #111827;
+  color: #e5e7eb;
+}
+
+html[data-theme="dark"] .main-content :is(
+  [class*="icon-button"],
+  [class*="stat-icon"],
+  [class*="summary-card__icon"],
+  [class*="__icon"]
+) {
+  background: #111827 !important;
+  border: 1px solid #dcfce7 !important;
+  color: #dcfce7 !important;
+}
+
+html[data-theme="light"] .main-content :is(
+  h1, h2, h3, h4, h5, h6, p, label, legend, span, strong, small,
+  li, th, td, a, summary, dt, dd
+):not(button *) {
+  color: #14532d !important;
+}
+
+html[data-theme="dark"] .main-content .admin-dashboard-header {
+  background: linear-gradient(135deg, #10271a 0%, #172a20 58%, #1b2537 100%);
+  border-color: #365544;
+}
+
+html[data-theme="dark"] .main-content header,
+html[data-theme="dark"] .main-content [class*="header"] {
+  background: linear-gradient(135deg, #10271a 0%, #172a20 58%, #1b2537 100%);
+  border-color: #365544;
+}
+
+html[data-theme="dark"] .main-content .admin-dashboard-header h1,
+html[data-theme="dark"] .main-content .admin-dashboard-header p {
+  color: #f9fafb;
+}
+
+html[data-theme="dark"] .main-content .admin-dashboard-header .admin-dashboard-eyebrow {
+  color: #86efac;
+}
+
+html[data-theme="dark"] .main-content .admin-dashboard-header :is(
+  .admin-dashboard-date, .admin-dashboard-ipaddress
+) {
+  background: #244c34;
+  color: #d1fae5;
+}
+
+html[data-theme="dark"] .main-content :is(
+  h1, h2, h3, h4, h5, h6, p, label, legend, span, strong, small,
+  li, th, td, a, summary, dt, dd
+):not(button *) {
+  color: #dcfce7 !important;
+}
+
+html[data-theme="dark"] .main-content [class*="card" i],
+html[data-theme="dark"] .main-content [class*="panel" i],
+html[data-theme="dark"] .main-content [class*="modal" i],
+html[data-theme="dark"] .main-content [class*="record" i],
+html[data-theme="dark"] .main-content [class*="search" i],
+html[data-theme="dark"] .main-content [class*="filter" i],
+html[data-theme="dark"] .main-content [class*="fallback" i],
+html[data-theme="dark"] .main-content .profile-sidebar,
+html[data-theme="dark"] .main-content .profile-main,
+html[data-theme="dark"] .main-content article,
+html[data-theme="dark"] .main-content form,
+html[data-theme="dark"] .main-content table {
+  background-color: #1f2937;
+  color: #dcfce7;
+  border-color: #374151;
+}
+
+html[data-theme="dark"] .main-content table thead,
+html[data-theme="dark"] .main-content table th {
+  background-color: #1f2937;
+}
+
+html[data-theme="dark"] .main-content :is(
+  [class*="count-pill"], [class*="__count"], [class$="-count"],
+  [class*="pill"], [class*="badge"], [class*="status"], [class*="-state"],
+  [class*="role"], [class*="token-code"],
+  [class*="panel__heading"] > strong, [class*="panel__header"] > strong
+),
+html[data-theme="dark"] .main-content :is(
+  [class*="count-pill"], [class*="__count"], [class$="-count"],
+  [class*="pill"], [class*="badge"], [class*="status"], [class*="-state"],
+  [class*="role"], [class*="token-code"],
+  [class*="panel__heading"] > strong, [class*="panel__header"] > strong
+) :is(span, strong, small) {
+  background: transparent !important;
+  color: #dcfce7 !important;
+}
+
+html[data-theme="dark"] .main-content table tbody tr:hover {
+  background-color: #244c34 !important;
+}
+
+html[data-theme="dark"] .main-content button:hover:not(:disabled):not(
+  [class*="primary"]
+):not([class*="danger"]):not([class*="delete"]):not([class*="confirm"]):not(
+  [class*="save"]
+) {
+  background-color: #244c34;
+  border-color: #4b6a56;
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .main-content .admin-stat-card :is(
+  .admin-stat-card__label, strong, .admin-stat-card__helper
+) {
+  color: #dcfce7 !important;
+}
+
+html[data-theme="dark"] .main-content .profile-subnav-item {
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .main-content .profile-subnav-item:hover,
+html[data-theme="dark"] .main-content .profile-subnav-item.is-active {
+  background: #244c34;
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .main-content .profile-subnav-item--danger {
+  color: #fca5a5;
+}
+
+html[data-theme="dark"] .main-content .profile-subnav-item--danger:hover {
+  background: #4a2528;
+}
+
+html[data-theme="dark"] .main-content :is(
+  .profile-change-btn, .profile-secondary-btn
+) {
+  background: #24352b;
+  border-color: #4b6a56;
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .main-content button[class*="clear"] {
+  color: #86efac;
+}
+
+html[data-theme="dark"] .main-content input,
+html[data-theme="dark"] .main-content textarea,
+html[data-theme="dark"] .main-content select {
+  background-color: #1f2937;
+  color: #dcfce7;
+  border-color: #4b5563;
+}
+
+html[data-theme="dark"] .auth-layout {
+  background: linear-gradient(135deg, #111827, #1f2937);
+}
+
+html[data-theme="dark"] .auth-layout [class*="card"] {
+  background-color: #1f2937;
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .auth-layout [class*="card"] :is(
+  h1, h2, h3, h4, h5, h6, p, label, legend, span, strong, small, a
+) {
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .auth-layout input,
+html[data-theme="dark"] .auth-layout textarea,
+html[data-theme="dark"] .auth-layout select {
+  background-color: #111827;
+  color: #dcfce7;
+  border-color: #4b5563;
 }
 
 @media (max-width: 760px) {
