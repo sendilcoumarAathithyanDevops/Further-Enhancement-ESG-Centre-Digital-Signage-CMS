@@ -316,22 +316,35 @@ function Scheduler() {
     return () => window.clearTimeout(timeout);
   }, [notice]);
 
+  const visibleMonitors = useMemo(
+    () => monitors.filter((monitor) => normalizeCategory(monitor.monitor_category) !== "default"),
+    [monitors]
+  );
+  const visiblePowerSchedules = useMemo(
+    () =>
+      powerSchedules.filter(
+        (schedule) => normalizeCategory(schedule.monitor_category) !== "default"
+      ),
+    [powerSchedules]
+  );
   const monitorGroups = useMemo(() => {
-    const groups = ["environmental", "social", "governance", "default"].map((category) => ({
+    const groups = ["environmental", "social", "governance"].map((category) => ({
       category,
-      monitors: monitors.filter((monitor) => normalizeCategory(monitor.monitor_category) === category),
+      monitors: visibleMonitors.filter(
+        (monitor) => normalizeCategory(monitor.monitor_category) === category
+      ),
     }));
-    const otherMonitors = monitors.filter(
+    const otherMonitors = visibleMonitors.filter(
       (monitor) => normalizeCategory(monitor.monitor_category) === "other"
     );
     if (otherMonitors.length > 0) {
       groups.push({ category: "other", monitors: otherMonitors });
     }
     return groups;
-  }, [monitors]);
+  }, [visibleMonitors]);
   const selectedScheduleMonitor =
-    monitors.find((monitor) => Number(monitor.monitor_id) === Number(scheduleMonitorId)) ||
-    monitors[0] ||
+    visibleMonitors.find((monitor) => Number(monitor.monitor_id) === Number(scheduleMonitorId)) ||
+    visibleMonitors[0] ||
     null;
 
   const openScheduleModal = (monitor, schedule) => {
@@ -726,9 +739,9 @@ function Scheduler() {
               aria-label="Display for power schedule"
               value={selectedScheduleMonitor?.monitor_id || ""}
               onChange={(event) => setScheduleMonitorId(event.target.value)}
-              disabled={monitors.length === 0}
+              disabled={visibleMonitors.length === 0}
             >
-              {monitors.map((monitor) => (
+              {visibleMonitors.map((monitor) => (
                 <option key={monitor.monitor_id} value={monitor.monitor_id}>
                   {monitor.monitor_name} · {categoryLabel(monitor.monitor_category)}
                 </option>
@@ -762,7 +775,7 @@ function Scheduler() {
               </tr>
             </thead>
             <tbody>
-              {powerSchedules.map((schedule) => (
+              {visiblePowerSchedules.map((schedule) => (
                 <tr key={schedule.power_schedule_id}>
                   <td><strong>{schedule.monitor_name}</strong></td>
                   <td><span className={`scheduler-category-pill scheduler-category-pill--${normalizeCategory(schedule.monitor_category)}`}>{categoryLabel(schedule.monitor_category)}</span></td>
@@ -775,10 +788,10 @@ function Scheduler() {
                       <button
                         type="button"
                         onClick={() => {
-                          const monitor = monitors.find((item) => Number(item.monitor_id) === Number(schedule.monitor_id));
+                          const monitor = visibleMonitors.find((item) => Number(item.monitor_id) === Number(schedule.monitor_id));
                           if (monitor) openScheduleModal(monitor, schedule);
                         }}
-                        disabled={!monitors.some((item) => Number(item.monitor_id) === Number(schedule.monitor_id))}
+                        disabled={!visibleMonitors.some((item) => Number(item.monitor_id) === Number(schedule.monitor_id))}
                         aria-label={`Edit ${schedule.monitor_name} power schedule`}
                       ><FiEdit2 /></button>
                       <button type="button" onClick={() => toggleScheduleEnabled(schedule)} aria-label={`${schedule.is_enabled ? "Disable" : "Enable"} ${schedule.monitor_name} power schedule`}><FiPower /></button>

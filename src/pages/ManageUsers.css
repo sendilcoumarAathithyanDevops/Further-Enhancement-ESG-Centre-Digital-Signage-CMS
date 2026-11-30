@@ -388,6 +388,16 @@
   font-weight: 900;
 }
 
+.manage-users-table .manage-users-avatar {
+  width: 42px;
+  height: 42px;
+  flex-basis: 42px;
+  border-radius: 13px;
+  background: #e6f2e9;
+  color: #39734a;
+  font-size: inherit;
+}
+
 .manage-users-avatar--large {
   width: 64px;
   height: 64px;

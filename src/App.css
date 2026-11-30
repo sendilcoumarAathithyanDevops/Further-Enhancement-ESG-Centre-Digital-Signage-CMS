@@ -325,3 +325,175 @@ html[data-theme="dark"] .auth-layout select {
     padding: 28px 20px;
   }
 }
+
+:root {
+  --app-category-environmental-bg: #e5f5ea;
+  --app-category-environmental-text: #2d7143;
+  --app-category-social-bg: #e8f1fb;
+  --app-category-social-text: #356b9f;
+  --app-category-governance-bg: #efe9f9;
+  --app-category-governance-text: #684a94;
+  --app-category-neutral-bg: #edf0ee;
+  --app-category-neutral-text: #5e6962;
+}
+
+html[data-theme="dark"] {
+  --app-category-environmental-bg: #86efac;
+  --app-category-environmental-text: #14532d;
+  --app-category-social-bg: #93c5fd;
+  --app-category-social-text: #1e3a8a;
+  --app-category-governance-bg: #c4b5fd;
+  --app-category-governance-text: #4c1d95;
+  --app-category-neutral-bg: #d1d5db;
+  --app-category-neutral-text: #374151;
+}
+
+html :is(
+  .admin-category--environmental,
+  .category-pill--environmental,
+  .category-badge.environmental,
+  .kb-category-badge--environmental,
+  .dm-mini-category.environmental,
+  .scheduler-category-pill--environmental,
+  .category-preview-badge.environmental,
+  .preview-wall__title-badge--environmental,
+  .cat-display__category--environmental
+),
+html[data-theme="dark"] .main-content :is(
+  .admin-category--environmental,
+  .category-pill--environmental,
+  .category-badge.environmental,
+  .kb-category-badge--environmental,
+  .dm-mini-category.environmental,
+  .scheduler-category-pill--environmental,
+  .category-preview-badge.environmental,
+  .preview-wall__title-badge--environmental,
+  .cat-display__category--environmental
+) {
+  background-color: var(--app-category-environmental-bg) !important;
+  color: var(--app-category-environmental-text) !important;
+}
+
+html :is(
+  .admin-category--social,
+  .category-pill--social,
+  .category-badge.social,
+  .kb-category-badge--social,
+  .dm-mini-category.social,
+  .scheduler-category-pill--social,
+  .category-preview-badge.social,
+  .preview-wall__title-badge--social,
+  .cat-display__category--social
+),
+html[data-theme="dark"] .main-content :is(
+  .admin-category--social,
+  .category-pill--social,
+  .category-badge.social,
+  .kb-category-badge--social,
+  .dm-mini-category.social,
+  .scheduler-category-pill--social,
+  .category-preview-badge.social,
+  .preview-wall__title-badge--social,
+  .cat-display__category--social
+) {
+  background-color: var(--app-category-social-bg) !important;
+  color: var(--app-category-social-text) !important;
+}
+
+html :is(
+  .admin-category--governance,
+  .category-pill--governance,
+  .category-badge.governance,
+  .kb-category-badge--governance,
+  .dm-mini-category.governance,
+  .scheduler-category-pill--governance,
+  .category-preview-badge.governance,
+  .preview-wall__title-badge--governance,
+  .cat-display__category--governance
+),
+html[data-theme="dark"] .main-content :is(
+  .admin-category--governance,
+  .category-pill--governance,
+  .category-badge.governance,
+  .kb-category-badge--governance,
+  .dm-mini-category.governance,
+  .scheduler-category-pill--governance,
+  .category-preview-badge.governance,
+  .preview-wall__title-badge--governance,
+  .cat-display__category--governance
+) {
+  background-color: var(--app-category-governance-bg) !important;
+  color: var(--app-category-governance-text) !important;
+}
+
+html :is(
+  .admin-category--unknown,
+  .admin-category--default,
+  .admin-category--general,
+  .admin-category--other,
+  .category-pill--default,
+  .category-pill--general,
+  .category-pill--other,
+  .category-pill--unknown,
+  .category-badge.default,
+  .category-badge.general,
+  .category-badge.other,
+  .category-badge.unknown,
+  .kb-category-badge--general,
+  .kb-category-badge--other,
+  .kb-category-badge--unknown,
+  .dm-mini-category.default,
+  .dm-mini-category.general,
+  .dm-mini-category.other,
+  .dm-mini-category.unknown,
+  .scheduler-category-pill--default,
+  .scheduler-category-pill--general,
+  .scheduler-category-pill--other,
+  .category-preview-badge.default,
+  .category-preview-badge.general,
+  .category-preview-badge.other,
+  .preview-wall__title-badge--general,
+  .preview-wall__title-badge--default,
+  .preview-wall__title-badge--other,
+  .cat-display__category--general,
+  .cat-display__category--default,
+  .cat-display__category--other,
+  .cat-display__category--unknown
+),
+html[data-theme="dark"] .main-content :is(
+  .admin-category--unknown,
+  .admin-category--default,
+  .admin-category--general,
+  .admin-category--other,
+  .category-pill--default,
+  .category-pill--general,
+  .category-pill--other,
+  .category-pill--unknown,
+  .category-badge.default,
+  .category-badge.general,
+  .category-badge.other,
+  .category-badge.unknown,
+  .kb-category-badge--general,
+  .kb-category-badge--other,
+  .kb-category-badge--unknown,
+  .dm-mini-category.default,
+  .dm-mini-category.general,
+  .dm-mini-category.other,
+  .dm-mini-category.unknown,
+  .scheduler-category-pill--default,
+  .scheduler-category-pill--general,
+  .scheduler-category-pill--other,
+  .category-preview-badge.default,
+  .category-preview-badge.general,
+  .category-preview-badge.other,
+  .preview-wall__title-badge--general,
+  .preview-wall__title-badge--default,
+  .preview-wall__title-badge--other,
+  .cat-display__category--general,
+  .cat-display__category--default,
+  .cat-display__category--other,
+  .cat-display__category--unknown
+) {
+  background-color: var(--app-category-neutral-bg) !important;
+  color: var(--app-category-neutral-text) !important;
+}

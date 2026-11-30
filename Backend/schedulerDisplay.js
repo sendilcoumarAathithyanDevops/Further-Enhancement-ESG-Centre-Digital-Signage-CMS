@@ -2245,13 +2245,17 @@ function registerSchedulerDisplayFeatures({ app, io, db, requireAdmin }) {
           `SELECT COUNT(*) AS total_displays,
                   SUM(status = 'online') AS online_displays,
                   SUM(status <> 'online') AS offline_displays
-           FROM monitors`
+           FROM monitors
+           WHERE LOWER(COALESCE(monitor_category, '')) <> 'default'`
         ),
         loadPowerSchedules(),
       ]);
       const today = singaporeNowParts().weekday;
       const enabledToday = schedules.filter(
-        (schedule) => schedule.is_enabled && schedule.repeat_days.includes(today)
+        (schedule) =>
+          normalizeCategory(schedule.monitor_category) !== "default" &&
+          schedule.is_enabled &&
+          schedule.repeat_days.includes(today)
       );
 
       return res.json({
@@ -2312,6 +2316,7 @@ function registerSchedulerDisplayFeatures({ app, io, db, requireAdmin }) {
              GROUP BY monitor_id
            ) latest_dps ON latest_dps.power_schedule_id = dps1.power_schedule_id
          ) dps ON dps.monitor_id = m.monitor_id
+         WHERE LOWER(COALESCE(m.monitor_category, '')) <> 'default'
          ORDER BY FIELD(m.monitor_category, 'environmental', 'social', 'governance', 'default'),
                   m.monitor_id ASC`
       );
@@ -2361,7 +2366,13 @@ function registerSchedulerDisplayFeatures({ app, io, db, requireAdmin }) {
 
   app.get("/api/admin/power-schedules", requireAdmin, async (req, res) => {
     try {
-      return res.json({ success: true, schedules: await loadPowerSchedules() });
+      const schedules = await loadPowerSchedules();
+      return res.json({
+        success: true,
+        schedules: schedules.filter(
+          (schedule) => normalizeCategory(schedule.monitor_category) !== "default"
+        ),
+      });
     } catch (error) {
       console.error("Load power schedules error:", error);
       return res.status(500).json({

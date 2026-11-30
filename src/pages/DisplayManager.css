@@ -634,18 +634,45 @@ html[data-theme="dark"] .main-content .display-manager-page .table-wrapper {
 }
 
 .display-manager-page .dm-mini-category.environmental {
-  background: #dcfce7;
-  color: #15803d;
+  background: #e5f5ea;
+  color: #2d7143;
 }
 
 .display-manager-page .dm-mini-category.social {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: #e8f1fb;
+  color: #356b9f;
 }
 
 .display-manager-page .dm-mini-category.governance {
-  background: #f3e8ff;
-  color: #7e22ce;
+  background: #efe9f9;
+  color: #684a94;
+}
+
+.display-manager-page .dm-mini-category.default,
+.display-manager-page .dm-mini-category.unknown {
+  background: #edf0ee;
+  color: #5e6962;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-mini-category.environmental {
+  background: #86efac !important;
+  color: #14532d !important;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-mini-category.social {
+  background: #93c5fd !important;
+  color: #1e3a8a !important;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-mini-category.governance {
+  background: #c4b5fd !important;
+  color: #4c1d95 !important;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-mini-category.default,
+html[data-theme="dark"] .main-content .display-manager-page .dm-mini-category.unknown {
+  background: #d1d5db !important;
+  color: #374151 !important;
 }
 
 .display-manager-page .dm-project-main small {
@@ -1036,4 +1063,81 @@ html[data-theme="dark"] .main-content .display-manager-page .table-wrapper {
   .main-content.collapsed .display-manager-page .dm-modal-overlay {
     left: 0;
   }
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-modal-overlay {
+  background: rgba(0, 0, 0, 0.72);
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-modal {
+  border: 1px solid #374151;
+  background: #111827;
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-modal :is(
+  .dm-project-list,
+  .dm-selected-summary,
+  .dm-duration-panel
+) {
+  border-color: #374151;
+  background: #1f2937;
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-project-card {
+  border-color: #374151;
+  background: #1f2937;
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-project-card:hover {
+  border-color: #4b5563;
+  background: #24352b;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-project-card.selected {
+  border-color: #4ade80;
+  background: #244c34;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page :is(
+  .dm-summary-row,
+  .dm-duration-box
+) {
+  border-color: #374151;
+  background: #111827;
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-duration-box:hover {
+  border-color: #60a5fa;
+  background: #1e3a5f;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-loop-note {
+  background: #111827;
+  color: #cbd5e1;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-duration-input input,
+html[data-theme="dark"] .main-content .display-manager-page .dm-time-control input {
+  border-color: #6b7280;
+  background: #d1d5db;
+  color: #1f2937;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-close-btn,
+html[data-theme="dark"] .main-content .display-manager-page .dm-cancel-btn {
+  background: #374151;
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-modal-footer {
+  border-top-color: #374151;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-duration-input small {
+  background: #1e3a5f;
+  color: #bfdbfe;
 }

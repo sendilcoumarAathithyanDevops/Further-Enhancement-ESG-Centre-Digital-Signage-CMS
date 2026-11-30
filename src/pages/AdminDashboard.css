@@ -396,6 +396,26 @@
 .admin-category--governance { background: #efe9f9; color: #684a94; }
 .admin-category--unknown { background: #edf0ee; color: #5e6962; }
 
+html[data-theme="dark"] .main-content .admin-dashboard-page .admin-category--environmental {
+  background: #86efac !important;
+  color: #14532d !important;
+}
+
+html[data-theme="dark"] .main-content .admin-dashboard-page .admin-category--social {
+  background: #93c5fd !important;
+  color: #1e3a8a !important;
+}
+
+html[data-theme="dark"] .main-content .admin-dashboard-page .admin-category--governance {
+  background: #c4b5fd !important;
+  color: #4c1d95 !important;
+}
+
+html[data-theme="dark"] .main-content .admin-dashboard-page .admin-category--unknown {
+  background: #d1d5db !important;
+  color: #374151 !important;
+}
+
 .admin-role--admin { background: #efe9f9; color: #684a94; }
 .admin-role--producer { background: #e8f1fb; color: #356b9f; }
 

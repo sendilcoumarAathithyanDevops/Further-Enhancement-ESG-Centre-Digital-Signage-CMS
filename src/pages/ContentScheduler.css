@@ -145,6 +145,12 @@
   color: #1d6f42;
 }
 
+html[data-theme="dark"] .main-content .content-scheduler-page .content-scheduler-alert {
+  border-color: #374151;
+  background: #1f2937;
+  color: #dcfce7;
+}
+
 .content-scheduler-summary {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

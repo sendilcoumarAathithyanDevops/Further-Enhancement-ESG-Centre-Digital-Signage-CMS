@@ -344,6 +344,137 @@
   opacity: 0.55;
 }
 
+html[data-theme="dark"] .ai-support-panel {
+  border-color: #374151;
+  background: #1f2937;
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .ai-support-header {
+  background: #14532d;
+}
+
+html[data-theme="dark"] .ai-support-tools {
+  border-color: #374151;
+  background: #1f2937;
+}
+
+html[data-theme="dark"] .ai-support-tools button {
+  border-color: #4b5563;
+  color: #dcfce7;
+  background: #374151;
+}
+
+html[data-theme="dark"] .ai-support-tools button:hover:not(:disabled) {
+  background: #4b5563;
+}
+
+html[data-theme="dark"] .ai-support-messages {
+  background: #111827;
+}
+
+html[data-theme="dark"] .ai-support-message--assistant {
+  color: #dcfce7;
+  background: #1f2937;
+}
+
+html[data-theme="dark"] .ai-support-message--user {
+  color: #f9fafb;
+  background: #166534;
+}
+
+html[data-theme="dark"] .ai-support-tool-badge {
+  color: #86efac;
+}
+
+html[data-theme="dark"] .ai-support-choices button {
+  border-color: #4b5563;
+  color: #dcfce7;
+  background: #374151;
+}
+
+html[data-theme="dark"] .ai-support-choices button:hover:not(:disabled) {
+  background: #4b5563;
+}
+
+html[data-theme="dark"] .ai-support-confirmation .ai-support-confirmation-cancel {
+  color: #dcfce7;
+  background: #374151;
+}
+
+html[data-theme="dark"] .ai-support-schedule-form label,
+html[data-theme="dark"] .ai-support-schedule-weekdays legend {
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .ai-support-schedule-form label span,
+html[data-theme="dark"] .ai-support-schedule-form small,
+html[data-theme="dark"] .ai-support-schedule-form > small {
+  color: #9ca3af;
+}
+
+html[data-theme="dark"] .ai-support-schedule-form input:not([type="checkbox"]),
+html[data-theme="dark"] .ai-support-schedule-form select,
+html[data-theme="dark"] .ai-support-schedule-form textarea {
+  border-color: #6b7280;
+  color: #1f2937;
+  background: #d1d5db;
+}
+
+html[data-theme="dark"] .ai-support-schedule-weekdays button {
+  border-color: #4b5563;
+  color: #dcfce7;
+  background: #374151;
+}
+
+html[data-theme="dark"] .ai-support-schedule-weekdays button.is-selected {
+  color: #fff;
+  background: #4d947c;
+}
+
+html[data-theme="dark"] .ai-support-schedule-error {
+  color: #fca5a5;
+}
+
+html[data-theme="dark"] .ai-support-form {
+  border-color: #374151;
+  background: #1f2937;
+}
+
+html[data-theme="dark"] .ai-support-form input {
+  border-color: #6b7280;
+  color: #1f2937;
+  background: #d1d5db;
+}
+
+html[data-theme="dark"] .ai-support-form input::placeholder {
+  color: #4b5563;
+  opacity: 1;
+}
+
+html[data-theme="dark"] .ai-support-form input:focus {
+  border-color: #86efac;
+  box-shadow: 0 0 0 3px rgba(134, 239, 172, 0.2);
+}
+
+html[data-theme="dark"] .ai-support-markdown blockquote {
+  border-color: #4b5563;
+  color: #cbd5e1;
+}
+
+html[data-theme="dark"] .ai-support-markdown code,
+html[data-theme="dark"] .ai-support-markdown pre {
+  background: rgba(0, 0, 0, 0.28);
+}
+
+html[data-theme="dark"] .ai-support-markdown a {
+  color: #86efac;
+}
+
+html[data-theme="dark"] .ai-support-markdown hr {
+  border-top-color: #4b5563;
+}
+
 @media (max-width: 480px) {
   .ai-support {
     right: 16px;
