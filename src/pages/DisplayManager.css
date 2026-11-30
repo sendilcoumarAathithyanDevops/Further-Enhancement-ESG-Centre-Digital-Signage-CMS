@@ -380,11 +380,13 @@ html[data-theme="dark"] .main-content .display-manager-page .table-wrapper {
    BADGES
 ========================= */
 .display-manager-page .category-badge {
-  display: inline-block;
-  padding: 5px 8px;
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 9px;
   border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
   text-transform: capitalize;
   max-width: 100%;
   overflow: hidden;
@@ -409,6 +411,27 @@ html[data-theme="dark"] .main-content .display-manager-page .table-wrapper {
 .display-manager-page .category-badge.default {
   background: #fff1df;
   color: #a76416;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .users-table .category-badge.environmental {
+  background-color: var(--app-category-environmental-bg) !important;
+  color: var(--app-category-environmental-text) !important;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .users-table .category-badge.social {
+  background-color: var(--app-category-social-bg) !important;
+  color: var(--app-category-social-text) !important;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .users-table .category-badge.governance {
+  background-color: var(--app-category-governance-bg) !important;
+  color: var(--app-category-governance-text) !important;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .users-table .category-badge.default,
+html[data-theme="dark"] .main-content .display-manager-page .users-table .category-badge.unknown {
+  background-color: var(--app-category-neutral-bg) !important;
+  color: var(--app-category-neutral-text) !important;
 }
 
 .display-manager-page .dm-token-code {
@@ -656,7 +679,7 @@ html[data-theme="dark"] .main-content .display-manager-page .table-wrapper {
 
 html[data-theme="dark"] .main-content .display-manager-page .dm-mini-category.environmental {
   background: #86efac !important;
-  color: #14532d !important;
+  color: #166534 !important;
 }
 
 html[data-theme="dark"] .main-content .display-manager-page .dm-mini-category.social {

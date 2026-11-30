@@ -34,6 +34,11 @@ const {
   isUpcomingSchedulesRequest,
   loadUpcomingSchedules,
 } = require("./aiScheduleAssistant");
+const {
+  formatPublishedProjects,
+  isPublishedProjectsRequest,
+  loadPublishedProjects,
+} = require("./aiPublishedProjects");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -1370,6 +1375,32 @@ app.post("/ai-support/chat", async (req, res) => {
       return res.status(500).json({
         success: false,
         message: "Unable to retrieve upcoming schedules right now.",
+      });
+    }
+  }
+
+  if (isPublishedProjectsRequest(latestUserMessage)) {
+    try {
+      const rows = await loadPublishedProjects(db);
+      const result = formatPublishedProjects(rows);
+      return res.json({
+        success: true,
+        message: result.message,
+        tool: {
+          name: "published_projects",
+          label: "Published projects (read-only)",
+        },
+        data: {
+          count: result.projects.length,
+          truncated: result.truncated,
+          projects: result.projects,
+        },
+      });
+    } catch (error) {
+      console.error("AI published projects query error:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to retrieve published projects right now.",
       });
     }
   }

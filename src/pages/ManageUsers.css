@@ -398,6 +398,10 @@
   font-size: inherit;
 }
 
+html[data-theme="dark"] .main-content .manage-users-page .manage-users-table .manage-users-avatar {
+  background: transparent;
+}
+
 .manage-users-avatar--large {
   width: 64px;
   height: 64px;

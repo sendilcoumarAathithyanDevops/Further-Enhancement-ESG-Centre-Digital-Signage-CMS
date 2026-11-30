@@ -215,7 +215,7 @@ html[data-theme="dark"] .main-content .content-scheduler-page .content-scheduler
 }
 
 html[data-theme="dark"] .main-content .content-scheduler-page .content-scheduler-panel__header {
-  background: #1f2937;
+  background: #1f2937 !important;
 }
 
 .content-scheduler-panel h2 {

@@ -196,7 +196,7 @@ html[data-theme="dark"] .main-content .admin-dashboard-header :is(
 html[data-theme="dark"] .main-content :is(
   h1, h2, h3, h4, h5, h6, p, label, legend, span, strong, small,
   li, th, td, a, summary, dt, dd
-):not(button *):not(.interactive-canvas *):not(.canvas-preview *) {
+):not(button *):not(.interactive-canvas *):not(.canvas-preview *):not([class*="category"]) {
   color: #dcfce7 !important;
 }
 
@@ -339,7 +339,7 @@ html[data-theme="dark"] .auth-layout select {
 
 html[data-theme="dark"] {
   --app-category-environmental-bg: #86efac;
-  --app-category-environmental-text: #14532d;
+  --app-category-environmental-text: #166534;
   --app-category-social-bg: #93c5fd;
   --app-category-social-text: #1e3a8a;
   --app-category-governance-bg: #c4b5fd;

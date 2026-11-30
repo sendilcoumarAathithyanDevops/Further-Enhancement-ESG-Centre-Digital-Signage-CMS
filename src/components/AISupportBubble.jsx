@@ -530,7 +530,7 @@ export default function AISupportBubble() {
               onClick={() => setInput(PROMPT_STARTERS.content)}
               disabled={supportToolsDisabled}
             >
-              Make content
+              Make content draft
             </button>
             <button
               type="button"

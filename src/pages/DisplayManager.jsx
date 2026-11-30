@@ -586,7 +586,7 @@ function DisplayManager() {
 
                                     <td>
                                         <span
-                                            className={`category-badge ${display.monitor_category}`}
+                                            className={`category-badge ${String(display.monitor_category || "").trim().toLowerCase()}`}
                                         >
                                             {display.monitor_category === "default"
                                                 ? "Default"
