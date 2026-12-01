@@ -187,6 +187,196 @@ describe("AI support template creation", () => {
     expect(screen.queryByRole("button", { name: "Dashboard summary" })).not.toBeInTheDocument();
   });
 
+  it("prefills editable prompts for templates and content", () => {
+    localStorage.setItem("user", JSON.stringify({ role: "producer" }));
+    render(<AISupportBubble />);
+    fireEvent.click(screen.getByRole("button", { name: "Open AI support chat" }));
+
+    const input = screen.getByRole("textbox", { name: "Support message" });
+    fireEvent.click(screen.getByRole("button", { name: "Format content" }));
+    expect(input.value).toContain("digital-signage slide");
+
+    fireEvent.click(screen.getByRole("button", { name: "Make a template" }));
+    expect(input).toHaveValue("Create a template");
+  });
+
+  it("creates a weekly schedule from the guided form and leaves optional notes blank", async () => {
+    localStorage.setItem("user", JSON.stringify({ role: "admin" }));
+    global.fetch = jest.fn((url, options = {}) => {
+      if (url.endsWith("/api/admin/scheduler/monitors")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            monitors: [
+              {
+                monitor_id: 11,
+                monitor_name: "Lobby Display",
+                monitor_category: "environmental",
+              },
+            ],
+          }),
+        });
+      }
+      if (url.endsWith("/api/projects")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => [
+            {
+              project_id: 7,
+              name: "Water Conservation",
+              category: "environmental",
+            },
+          ],
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ success: true, message: "Schedule created." }),
+      });
+    });
+
+    render(<AISupportBubble />);
+    fireEvent.click(screen.getByRole("button", { name: "Open AI support chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Make a schedule" }));
+
+    fireEvent.change(await screen.findByLabelText("Display"), {
+      target: { value: "11" },
+    });
+    fireEvent.change(screen.getByLabelText("Project"), {
+      target: { value: "7" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Repeat weekly" }));
+    fireEvent.change(screen.getByLabelText("First occurrence date"), {
+      target: { value: "2030-01-07" },
+    });
+    fireEvent.change(screen.getByLabelText("Starts"), {
+      target: { value: "09:00" },
+    });
+    fireEvent.change(screen.getByLabelText("Ends"), {
+      target: { value: "10:00" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Mon" }));
+    fireEvent.click(screen.getByRole("button", { name: "Wed" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
+
+    expect(
+      await screen.findByText("Schedule created for Lobby Display using Water Conservation.")
+    ).toBeInTheDocument();
+    const createCall = global.fetch.mock.calls.find(
+      ([url, options]) =>
+        url.endsWith("/api/admin/schedules") && options.method === "POST"
+    );
+    expect(createCall).toBeDefined();
+    expect(JSON.parse(createCall[1].body)).toEqual(
+      expect.objectContaining({
+        monitorId: 11,
+        projectId: 7,
+        scheduleType: "weekly",
+        startDate: "2030-01-07",
+        startTime: "09:00",
+        endTime: "10:00",
+        repeatDays: ["monday", "wednesday"],
+        notes: "",
+      })
+    );
+  });
+
+  it("keeps schedule creation restricted to administrators", () => {
+    localStorage.setItem("user", JSON.stringify({ role: "producer" }));
+    global.fetch = jest.fn();
+    render(<AISupportBubble />);
+    fireEvent.click(screen.getByRole("button", { name: "Open AI support chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Make a schedule" }));
+
+    expect(
+      screen.getByText(/Only administrators can create content schedules/)
+    ).toBeInTheDocument();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("prefills a contextual follow-up after the assistant replies", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        message: "Here is a concise campaign caption.",
+      }),
+    });
+    render(<AISupportBubble />);
+    fireEvent.click(screen.getByRole("button", { name: "Open AI support chat" }));
+
+    const input = screen.getByRole("textbox", { name: "Support message" });
+    fireEvent.change(input, {
+      target: { value: "Write content for a water conservation campaign." },
+    });
+    fireEvent.submit(input.closest("form"));
+
+    expect(await screen.findByText("Here is a concise campaign caption.")).toBeInTheDocument();
+    expect(input).toHaveValue(
+      "Revise your previous draft to be clearer and more concise for a digital-signage slide."
+    );
+  });
+
+  it("renders assistant Markdown formatting and headings safely", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        message:
+          "## **For Digital Signage**\n\n1. **Bold**, *italic*, <u>underlined</u>, and `code`.\n2. <img src=x onerror=alert(1)>",
+      }),
+    });
+    render(<AISupportBubble />);
+    fireEvent.click(screen.getByRole("button", { name: "Open AI support chat" }));
+
+    const input = screen.getByRole("textbox", { name: "Support message" });
+    fireEvent.change(input, { target: { value: "Format signage content." } });
+    fireEvent.submit(input.closest("form"));
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "For Digital Signage" })
+    ).toBeInTheDocument();
+    expect(screen.getByText("Bold", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getByText("italic", { selector: "em" })).toBeInTheDocument();
+    expect(screen.getByText("underlined", { selector: "u" })).toBeInTheDocument();
+    expect(screen.getByText("code", { selector: "code" })).toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
+  });
+
+  it("offers upcoming schedules to producers and sends the request to AI Support", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        message: "Upcoming and active content schedules:\n- Water Conservation",
+        tool: {
+          name: "upcoming_content_schedules",
+          label: "Upcoming schedules",
+        },
+      }),
+    });
+    localStorage.setItem("user", JSON.stringify({ role: "producer" }));
+    render(<AISupportBubble />);
+    fireEvent.click(screen.getByRole("button", { name: "Open AI support chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Upcoming schedules" }));
+    fireEvent.submit(screen.getByRole("textbox", { name: "Support message" }).closest("form"));
+
+    expect(await screen.findByText(/Water Conservation/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Upcoming schedules", { selector: ".ai-support-tool-badge" })
+    ).toBeInTheDocument();
+    expect(global.fetch).toHaveBeenCalledWith(
+      "http://localhost:5000/ai-support/chat",
+      expect.objectContaining({
+        credentials: "include",
+        body: expect.stringContaining("Show me all upcoming content schedules."),
+      })
+    );
+    const requestBody = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(requestBody.timeZone).toEqual(expect.any(String));
+  });
+
   it("sends admin display questions and identifies the read-only tool result", async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,

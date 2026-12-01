@@ -112,6 +112,8 @@ function categoryLabel(value) {
 }
 
 function commandLabel(commandType) {
+  if (commandType === "display_off") return "Projector Off";
+  if (commandType === "display_on") return "Projector On";
   return String(commandType || "")
     .replaceAll("_", " ")
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -314,22 +316,35 @@ function Scheduler() {
     return () => window.clearTimeout(timeout);
   }, [notice]);
 
+  const visibleMonitors = useMemo(
+    () => monitors.filter((monitor) => normalizeCategory(monitor.monitor_category) !== "default"),
+    [monitors]
+  );
+  const visiblePowerSchedules = useMemo(
+    () =>
+      powerSchedules.filter(
+        (schedule) => normalizeCategory(schedule.monitor_category) !== "default"
+      ),
+    [powerSchedules]
+  );
   const monitorGroups = useMemo(() => {
-    const groups = ["environmental", "social", "governance", "default"].map((category) => ({
+    const groups = ["environmental", "social", "governance"].map((category) => ({
       category,
-      monitors: monitors.filter((monitor) => normalizeCategory(monitor.monitor_category) === category),
+      monitors: visibleMonitors.filter(
+        (monitor) => normalizeCategory(monitor.monitor_category) === category
+      ),
     }));
-    const otherMonitors = monitors.filter(
+    const otherMonitors = visibleMonitors.filter(
       (monitor) => normalizeCategory(monitor.monitor_category) === "other"
     );
     if (otherMonitors.length > 0) {
       groups.push({ category: "other", monitors: otherMonitors });
     }
     return groups;
-  }, [monitors]);
+  }, [visibleMonitors]);
   const selectedScheduleMonitor =
-    monitors.find((monitor) => Number(monitor.monitor_id) === Number(scheduleMonitorId)) ||
-    monitors[0] ||
+    visibleMonitors.find((monitor) => Number(monitor.monitor_id) === Number(scheduleMonitorId)) ||
+    visibleMonitors[0] ||
     null;
 
   const openScheduleModal = (monitor, schedule) => {
@@ -430,17 +445,26 @@ function Scheduler() {
 
   const confirmCommand = (monitor, type) => {
     const labels = {
-      sleep: {
-        title: "Put display PC to sleep?",
-        message: `${monitor.monitor_name} will go offline. It can only wake automatically when Wake-on-WLAN is supported or by its next local wake method.`,
-        confirmLabel: "Sleep Now",
+      stop: {
+        title: "Close signage kiosk?",
+        message: `The kiosk browser on ${monitor.monitor_name} will close. The PC and Display Agent will stay online so you can launch the signage again.`,
+        confirmLabel: "Close Kiosk",
         path: `/api/admin/monitors/${monitor.monitor_id}/sleep-now`,
         icon: <FiMoon />,
       },
+      sleepPc: {
+        title: "Put display PC to sleep?",
+        message: `${monitor.monitor_name} will go offline and stop showing signage. You must wake the PC locally before the Display Agent and Launch command can work again.`,
+        confirmLabel: "Sleep PC",
+        path: `/api/admin/monitors/${monitor.monitor_id}/sleep-pc`,
+        icon: <FiMoon />,
+      },
       wake: {
-        title: "Wake display PC?",
-        message: `A Wake-on-WLAN packet will be sent to ${monitor.monitor_name}. Success is confirmed only when the heartbeat returns.`,
-        confirmLabel: "Wake Now",
+        title: monitor.status === "online" ? "Turn projector on?" : "Wake display PC?",
+        message: monitor.status === "online"
+          ? `The projector display for ${monitor.monitor_name} will turn back on. The laptop will stay awake.`
+          : `A Wake-on-WLAN packet will be sent to ${monitor.monitor_name}. Success is confirmed only when the heartbeat returns.`,
+        confirmLabel: monitor.status === "online" ? "Turn Projector On" : "Wake PC",
         path: `/api/admin/monitors/${monitor.monitor_id}/wake-now`,
         icon: <FiSun />,
       },
@@ -614,7 +638,10 @@ function Scheduler() {
                 {group.monitors.map((monitor) => {
                   const state = displayState(monitor);
                   const online = monitor.status === "online";
-                  const canWake = Boolean(monitor.is_paired && hasValidMac(monitor.mac_address));
+                  const canWake = Boolean(
+                    monitor.is_paired &&
+                    (online || hasValidMac(monitor.mac_address))
+                  );
                   const schedule = monitor.power_schedule;
                   return (
                     <article className={`scheduler-display-card scheduler-display-card--${state}`} key={monitor.monitor_id}>
@@ -672,18 +699,23 @@ function Scheduler() {
                           <FiKey /> Reset Pairing
                         </button>
                       </div>
-                      <div className="scheduler-actions-row">
-                        <button type="button" title={online ? "Put PC to sleep now" : "Agent must be online to sleep"} disabled={!online} onClick={() => confirmCommand(monitor, "sleep")}>
-                          <FiMoon /> Sleep
-                        </button>
-                        <button type="button" title={canWake ? "Send experimental Wake-on-WLAN packet" : "Requires paired monitor and valid MAC"} disabled={!canWake} onClick={() => confirmCommand(monitor, "wake")}>
-                          <FiSun /> Wake
-                        </button>
+                      <div className="scheduler-actions-row scheduler-actions-row--commands">
                         <button type="button" disabled={!online} onClick={() => confirmCommand(monitor, "launch")}>
                           <FiPlay /> Launch
                         </button>
+                        <button type="button" title={online ? "Close the kiosk; PC and Display Agent stay online" : "Agent must be online to close the kiosk"} disabled={!online} onClick={() => confirmCommand(monitor, "stop")}>
+                          <FiX /> Stop
+                        </button>
                         <button type="button" disabled={!online} onClick={() => confirmCommand(monitor, "restart")}>
                           <FiRotateCw /> Restart
+                        </button>
+                      </div>
+                      <div className="scheduler-actions-row scheduler-actions-row--power">
+                        <button type="button" title={online ? "Put the display PC to sleep; it must be woken locally before remote commands work" : "Agent must be online to put the display PC to sleep"} disabled={!online} onClick={() => confirmCommand(monitor, "sleepPc")}>
+                          <FiMoon /> Sleep
+                        </button>
+                        <button type="button" title={!canWake ? "Requires a paired monitor and, when offline, a valid MAC address" : online ? "Turn on the projector display" : "Send experimental Wake-on-WLAN packet"} disabled={!canWake} onClick={() => confirmCommand(monitor, "wake")}>
+                          <FiSun /> Wake
                         </button>
                       </div>
                     </article>
@@ -707,9 +739,9 @@ function Scheduler() {
               aria-label="Display for power schedule"
               value={selectedScheduleMonitor?.monitor_id || ""}
               onChange={(event) => setScheduleMonitorId(event.target.value)}
-              disabled={monitors.length === 0}
+              disabled={visibleMonitors.length === 0}
             >
-              {monitors.map((monitor) => (
+              {visibleMonitors.map((monitor) => (
                 <option key={monitor.monitor_id} value={monitor.monitor_id}>
                   {monitor.monitor_name} · {categoryLabel(monitor.monitor_category)}
                 </option>
@@ -743,7 +775,7 @@ function Scheduler() {
               </tr>
             </thead>
             <tbody>
-              {powerSchedules.map((schedule) => (
+              {visiblePowerSchedules.map((schedule) => (
                 <tr key={schedule.power_schedule_id}>
                   <td><strong>{schedule.monitor_name}</strong></td>
                   <td><span className={`scheduler-category-pill scheduler-category-pill--${normalizeCategory(schedule.monitor_category)}`}>{categoryLabel(schedule.monitor_category)}</span></td>
@@ -756,10 +788,10 @@ function Scheduler() {
                       <button
                         type="button"
                         onClick={() => {
-                          const monitor = monitors.find((item) => Number(item.monitor_id) === Number(schedule.monitor_id));
+                          const monitor = visibleMonitors.find((item) => Number(item.monitor_id) === Number(schedule.monitor_id));
                           if (monitor) openScheduleModal(monitor, schedule);
                         }}
-                        disabled={!monitors.some((item) => Number(item.monitor_id) === Number(schedule.monitor_id))}
+                        disabled={!visibleMonitors.some((item) => Number(item.monitor_id) === Number(schedule.monitor_id))}
                         aria-label={`Edit ${schedule.monitor_name} power schedule`}
                       ><FiEdit2 /></button>
                       <button type="button" onClick={() => toggleScheduleEnabled(schedule)} aria-label={`${schedule.is_enabled ? "Disable" : "Enable"} ${schedule.monitor_name} power schedule`}><FiPower /></button>

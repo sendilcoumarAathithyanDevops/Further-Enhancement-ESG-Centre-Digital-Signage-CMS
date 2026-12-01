@@ -155,6 +155,87 @@
   font-size: 12px;
 }
 
+.display-manager-page .dm-fallback-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 1fr);
+  align-items: center;
+  gap: 24px;
+  margin-bottom: 24px;
+  padding: 22px 24px;
+  border: 1px solid #e4e9e5;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 10px 28px rgba(31, 54, 39, 0.065);
+}
+
+.display-manager-page .dm-fallback-copy > span {
+  color: #4f7d5d;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.display-manager-page .dm-fallback-copy h2 {
+  margin: 6px 0;
+  color: #1c2c22;
+  font-size: 22px;
+}
+
+.display-manager-page .dm-fallback-copy p {
+  margin: 0;
+  color: #66736b;
+  line-height: 1.5;
+}
+
+.display-manager-page .dm-fallback-controls > label {
+  display: block;
+  margin-bottom: 8px;
+  color: #37443b;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.display-manager-page .dm-fallback-control-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.display-manager-page .dm-fallback-control-row select {
+  min-width: 0;
+  min-height: 44px;
+  flex: 1;
+  padding: 10px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 10px;
+  background: #fff;
+  font-size: 14px;
+}
+
+.display-manager-page .dm-fallback-control-row .display-manager-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.display-manager-page .dm-fallback-message {
+  margin: 9px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.display-manager-page .dm-fallback-message.error {
+  color: #b91c1c;
+}
+
+.display-manager-page .dm-fallback-message.warning {
+  color: #a16207;
+}
+
+.display-manager-page .dm-fallback-message.success {
+  color: #15803d;
+}
+
 /* =========================
    INFO CARD
 ========================= */
@@ -195,6 +276,11 @@
   width: 100%;
   table-layout: auto;
   border-collapse: collapse;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .table-wrapper {
+  background: #1f2937;
+  border-color: #374151;
 }
 
 .display-manager-page .users-table tbody tr:hover {
@@ -294,11 +380,13 @@
    BADGES
 ========================= */
 .display-manager-page .category-badge {
-  display: inline-block;
-  padding: 5px 8px;
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 9px;
   border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
   text-transform: capitalize;
   max-width: 100%;
   overflow: hidden;
@@ -323,6 +411,27 @@
 .display-manager-page .category-badge.default {
   background: #fff1df;
   color: #a76416;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .users-table .category-badge.environmental {
+  background-color: var(--app-category-environmental-bg) !important;
+  color: var(--app-category-environmental-text) !important;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .users-table .category-badge.social {
+  background-color: var(--app-category-social-bg) !important;
+  color: var(--app-category-social-text) !important;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .users-table .category-badge.governance {
+  background-color: var(--app-category-governance-bg) !important;
+  color: var(--app-category-governance-text) !important;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .users-table .category-badge.default,
+html[data-theme="dark"] .main-content .display-manager-page .users-table .category-badge.unknown {
+  background-color: var(--app-category-neutral-bg) !important;
+  color: var(--app-category-neutral-text) !important;
 }
 
 .display-manager-page .dm-token-code {
@@ -507,13 +616,6 @@
   background: #ecfdf5;
 }
 
-.display-manager-page .dm-project-card.locked {
-  border-color: #16a34a;
-  background: #ecfdf5;
-  cursor: not-allowed;
-  opacity: 1;
-}
-
 .display-manager-page .dm-project-thumb {
   width: 62px;
   height: 48px;
@@ -567,18 +669,45 @@
 }
 
 .display-manager-page .dm-mini-category.environmental {
-  background: #dcfce7;
-  color: #15803d;
+  background: #e5f5ea;
+  color: #2d7143;
 }
 
 .display-manager-page .dm-mini-category.social {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: #e8f1fb;
+  color: #356b9f;
 }
 
 .display-manager-page .dm-mini-category.governance {
-  background: #f3e8ff;
-  color: #7e22ce;
+  background: #efe9f9;
+  color: #684a94;
+}
+
+.display-manager-page .dm-mini-category.default,
+.display-manager-page .dm-mini-category.unknown {
+  background: #edf0ee;
+  color: #5e6962;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-mini-category.environmental {
+  background: #86efac !important;
+  color: #166534 !important;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-mini-category.social {
+  background: #93c5fd !important;
+  color: #1e3a8a !important;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-mini-category.governance {
+  background: #c4b5fd !important;
+  color: #4c1d95 !important;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-mini-category.default,
+html[data-theme="dark"] .main-content .display-manager-page .dm-mini-category.unknown {
+  background: #d1d5db !important;
+  color: #374151 !important;
 }
 
 .display-manager-page .dm-project-main small {
@@ -639,11 +768,6 @@
   border-color: #16a34a;
 }
 
-.display-manager-page .dm-check-box.locked-check {
-  background: #9ca3af;
-  border-color: #9ca3af;
-}
-
 /* =========================
    SELECTED PLAYLIST SUMMARY
 ========================= */
@@ -658,7 +782,7 @@
 
 .display-manager-page .dm-summary-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 120px 76px;
+  grid-template-columns: minmax(0, 1fr) 120px 108px;
   align-items: center;
   gap: 12px;
   padding: 14px 16px;
@@ -704,6 +828,14 @@
 
 .display-manager-page .dm-order-buttons button:hover {
   background: #1d4ed8;
+}
+
+.display-manager-page .dm-order-buttons button.dm-remove-playlist-item {
+  background: #dc2626;
+}
+
+.display-manager-page .dm-order-buttons button.dm-remove-playlist-item:hover {
+  background: #b91c1c;
 }
 
 .display-manager-page .dm-loop-note {
@@ -941,6 +1073,17 @@
 }
 
 @media (max-width: 760px) {
+  .display-manager-page .dm-fallback-settings {
+    grid-template-columns: 1fr;
+    gap: 16px;
+    padding: 18px;
+  }
+
+  .display-manager-page .dm-fallback-control-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
   .display-manager-page .dm-modal-overlay {
     inset: 0;
     z-index: 110;
@@ -956,7 +1099,6 @@
     left: 0;
   }
 }
-
 
 /* Task 3 - Display Monitoring Enhancements */
 
@@ -980,4 +1122,81 @@
 .dm-refresh-info p {
     color: #b42318;
     margin-top: 6px;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-modal-overlay {
+  background: rgba(0, 0, 0, 0.72);
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-modal {
+  border: 1px solid #374151;
+  background: #111827;
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-modal :is(
+  .dm-project-list,
+  .dm-selected-summary,
+  .dm-duration-panel
+) {
+  border-color: #374151;
+  background: #1f2937;
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-project-card {
+  border-color: #374151;
+  background: #1f2937;
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-project-card:hover {
+  border-color: #4b5563;
+  background: #24352b;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-project-card.selected {
+  border-color: #4ade80;
+  background: #244c34;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page :is(
+  .dm-summary-row,
+  .dm-duration-box
+) {
+  border-color: #374151;
+  background: #111827;
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-duration-box:hover {
+  border-color: #60a5fa;
+  background: #1e3a5f;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-loop-note {
+  background: #111827;
+  color: #cbd5e1;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-duration-input input,
+html[data-theme="dark"] .main-content .display-manager-page .dm-time-control input {
+  border-color: #6b7280;
+  background: #d1d5db;
+  color: #1f2937;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-close-btn,
+html[data-theme="dark"] .main-content .display-manager-page .dm-cancel-btn {
+  background: #374151;
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-modal-footer {
+  border-top-color: #374151;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-duration-input small {
+  background: #1e3a5f;
+  color: #bfdbfe;
 }

@@ -22,6 +22,7 @@ function CanvasCard({
   onPublish,
   onDelete,
   onShare,
+  showOwner = false,
   publishing = false,
   checkingLayout = false,
 }) {
@@ -77,6 +78,7 @@ function CanvasCard({
           <span>
             {project.pageCount} {project.pageCount === 1 ? "page" : "pages"}
           </span>
+          {showOwner && <span>Owner: {project.ownerName || "Unknown"}</span>}
           <span>Updated {formatUpdatedDate(project.updatedAt)}</span>
         </div>
 

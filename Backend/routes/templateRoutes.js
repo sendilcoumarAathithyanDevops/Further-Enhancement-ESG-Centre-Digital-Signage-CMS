@@ -299,7 +299,7 @@ router.post("/ai-generated", requireTemplateCreator, async (req, res) => {
   }
 
   const ollamaUrl = process.env.OLLAMA_URL || "http://localhost:11434";
-  const model = process.env.OLLAMA_SUPPORT_MODEL || "bonsai-2";
+  const model = process.env.OLLAMA_SUPPORT_MODEL || "qwen3.6:latest";
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 120000);
 
@@ -310,9 +310,10 @@ router.post("/ai-generated", requireTemplateCreator, async (req, res) => {
       body: JSON.stringify({
         model,
         stream: false,
+        keep_alive: process.env.OLLAMA_KEEP_ALIVE || "10m",
         format: "json",
         think: false,
-        options: { num_gpu: 0 },
+        options: { num_gpu: 0, num_predict: 2048 },
         messages: [
           {
             role: "system",

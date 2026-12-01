@@ -4,6 +4,26 @@ import CanvasCard from "./CanvasCard";
 jest.mock("./CanvasPreview", () => () => <div data-testid="canvas-preview" />);
 
 describe("CanvasCard viewing", () => {
+  it("shows project owners when requested for administrator views", () => {
+    render(
+      <CanvasCard
+        project={{
+          projectId: 12,
+          name: "Community Garden",
+          category: "social",
+          status: "draft",
+          pageCount: 1,
+          ownerName: "producer",
+        }}
+        showOwner
+        onView={jest.fn()}
+        onEdit={jest.fn()}
+      />
+    );
+
+    expect(screen.getByText("Owner: producer")).toBeTruthy();
+  });
+
   it("opens project sharing from its card", () => {
     const onShare = jest.fn();
     const project = {

@@ -28,6 +28,8 @@ Open the login page at [http://localhost:3000](http://localhost:3000).
 
 Administrators can open **Manage Templates** and choose **Create ESG Template** to design a reusable display layout. Select Environmental, Social, or Governance, add pages and widgets in the template editor, then save it. The active template is available to the team from **My Canvas → Add New Canvas**.
 
+Administrators see and can manage all non-template projects in **My Canvas**. Producers see projects they own or that have been shared with them.
+
 ## Pre-publish layout validation
 
 When publishing a draft from **My Canvas**, the CMS checks for missing pages or widget content/media, invalid widget geometry, and widgets outside the display canvas. These blocking issues must be fixed in the editor before publishing. Potential overlaps, text that may be too small, safe-area conflicts, and empty pages are shown as warnings; review them and confirm **Publish anyway** when intentional. Choose **Preview content** to inspect each saved page, then return to the publish review to continue. The backend repeats the blocking checks during publishing, so the validation cannot be bypassed by calling the publish endpoint directly. Unpublishing is unchanged.
@@ -47,27 +49,52 @@ DB_FALLBACK_SSL=false
 
 Create the local database and import `FYP CMS System Database.sql` into it before starting the backend. The backend first checks the primary, then the local SQL fallback, and uses its JSON file store only if neither SQL database is available. If it switches to the local database after startup, it stays on that database until the backend restarts.
 
-Before updating an existing database, back it up. From the project root, run these additive migrations for project previews, the display power scheduler, and the Default display category:
+The base SQL dump does not include the reusable canvas-template table. After importing it, apply `Backend/migrations/create-canvas-templates.sql` and seed the starter templates with `node Backend/scripts/seedCanvasTemplates.js`.
+
+Before updating an existing database, back it up. From the project root, run these additive migrations for project previews, the display power scheduler, the Default display category, and the configurable fallback project:
 
 ```powershell
 node Backend/migrations/add-monitor-playlist-pages.js
 node Backend/migrations/add-display-power-schedules.js
 node Backend/migrations/add-default-monitor-category.js
+node Backend/migrations/add-display-fallback-project.js
 ```
 
 They use the SQL connection in `Backend/.env` and are safe to re-run. Do not re-import `FYP CMS System Database.sql` over a database containing data; the dump includes `DROP TABLE` statements.
+The fallback-project migration seeds the published Default-category “Welcome Page” when available. Administrators can change the fallback project in Display Manager.
+
+When using MySQL, run the additive media catalog and audit log migration before using the Media Library or performing uploads. The JSON fallback store creates these records automatically.
+
+```powershell
+node Backend/migrations/add-media-catalog-and-audit.js
+```
+
+Administrators can use **Media Library** to search and filter image/video uploads, assign Environmental, Social, or Governance tags, and inspect the canvases where each file is used. The Admin Dashboard shows recent administrator changes and a seven-day change count. Successful administrator changes are recorded with the account, HTTP action, resource path, IP address, and time; request bodies and credentials are not stored.
+
+Administrators can retrieve up to 100 audit entries with `GET /api/admin/audit-logs?limit=50`.
+
+The read-only internal endpoints require an authenticated administrator session:
+
+| Endpoint | Information |
+| --- | --- |
+| `GET /api/internal/displays` | Display status and category |
+| `GET /api/internal/playlists` | Active playlist items and page assignments |
+| `GET /api/internal/schedules` | Content schedules with display/project details |
+| `GET /api/internal/media` | Uploaded media, category tags, and canvas usage |
+
+Media results can be filtered with `search`, `category`, and `kind` query parameters. For example, `/api/internal/media?category=social&kind=images`.
 
 The two SQL databases are **not automatically synchronized**. The local database must be populated and kept current separately; this connection failover alone does not replicate data or copy writes back to Railway. Keep all database passwords in the ignored `Backend/.env` file and never commit them.
 
 ## AI Support with Ollama
 
-AI Support runs locally through Ollama; the browser sends requests to the CMS backend, which connects to Ollama at `http://localhost:11434`. The default model is `bonsai-2`.
+AI Support runs locally through Ollama; the browser sends requests to the CMS backend, which connects to Ollama at `http://localhost:11434`. The default model is `qwen3.6:latest`.
 
 1. Install [Ollama](https://ollama.com/download) on the computer running the CMS.
 2. Pull the model:
 
    ```sh
-   ollama pull bonsai-2
+   ollama pull qwen3.6:latest
    ```
 
    Ollama normally runs as a desktop service. If it is not running, start it with `ollama serve`.
@@ -75,17 +102,18 @@ AI Support runs locally through Ollama; the browser sends requests to the CMS ba
 
    ```env
    OLLAMA_URL=http://localhost:11434
-   OLLAMA_SUPPORT_MODEL=bonsai-2
+   OLLAMA_SUPPORT_MODEL=qwen3.6:latest
+   OLLAMA_KEEP_ALIVE=10m
    ```
 
 4. Start the backend with `npm run start:backend`, then the React app with `npm start`.
 5. Sign in as a producer or administrator and open AI Support.
 
-AI requests use CPU inference to avoid GPU/CUDA incompatibilities. This works on machines where Ollama's GPU backend cannot run, but may be slower. To use a different local model, pull it with `ollama pull <model>` and set `OLLAMA_SUPPORT_MODEL` to that model name.
+AI requests use CPU inference because the installed Ollama CUDA runtime fails on this machine; keeping CPU inference avoids GPU-generation errors. The selected `qwen3.6:latest` model uses about 22 GB on disk and may respond more slowly on CPU. Support replies are capped at 384 generated tokens, template generation at 2048 tokens, and only the latest 12 chat messages are sent to reduce unnecessary generation and prompt-processing time. The model stays loaded for 10 minutes by default to avoid repeated cold starts; adjust `OLLAMA_KEEP_ALIVE` if you need to trade memory use for load time. For faster responses, a smaller local model can be pulled with `ollama pull <model>` and selected with `OLLAMA_SUPPORT_MODEL`.
 
 ### AI assistant tools and permissions
 
-The assistant provides a small, server-enforced tool set inspired by MCP: read-only display status and dashboard-summary queries for administrators, ESG title/caption suggestions for producers and administrators, and template drafting. Dashboard summaries refresh when the backend starts and every five minutes; answers include the snapshot time. The snapshot contains aggregate counts and recent projects/displays, not recent users' personal details. Display status is read from the CMS monitor records; AI does not control screens. Saving an AI-generated shared template and opening it in a new canvas both require explicit confirmation. Delete operations are not available through the AI assistant.
+The assistant provides a small, server-enforced tool set inspired by MCP: read-only published-project and display-status queries, dashboard-summary queries for administrators, ESG title/caption suggestions for producers and administrators, guided schedule creation for administrators, and template drafting. Published-project queries list only published, non-template projects. Schedule creation uses published projects compatible with the selected display, supports one-time or weekly schedules, and leaves notes blank unless provided. The backend validates schedule permissions, time ranges, category compatibility, and display conflicts. Dashboard summaries refresh when the backend starts and every five minutes; answers include the snapshot time. The snapshot contains aggregate counts and recent projects/displays, not recent users' personal details. Display status is read from the CMS monitor records; AI does not control screens. Saving an AI-generated shared template and opening it in a new canvas both require explicit confirmation. Delete operations are not available through the AI assistant.
 
 ---
 

@@ -243,3 +243,52 @@
   cursor: not-allowed;
   pointer-events: none;
 }
+
+html[data-theme="dark"] .main-content .saved-canvas-card__share {
+  border-color: #86efac;
+  background: #24352b;
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .main-content .saved-canvas-card__share:hover,
+html[data-theme="dark"] .main-content .saved-canvas-card__share:focus-visible {
+  border-color: #86efac;
+  background: #2f5d3d;
+  color: #f0fdf4;
+}
+
+html[data-theme="dark"] .main-content .saved-canvas-card__edit {
+  border-color: #35724d;
+  background: #1f2937;
+  color: #86efac;
+}
+
+html[data-theme="dark"] .main-content .saved-canvas-card__edit:hover,
+html[data-theme="dark"] .main-content .saved-canvas-card__edit:focus-visible {
+  background: #35724d;
+  color: #f0fdf4;
+}
+
+html[data-theme="dark"] .main-content .saved-canvas-card__publish {
+  border-color: #1d4ed8;
+  background: #1f2937;
+  color: #93c5fd;
+}
+
+html[data-theme="dark"] .main-content .saved-canvas-card__publish:hover,
+html[data-theme="dark"] .main-content .saved-canvas-card__publish:focus-visible {
+  background: #1d4ed8;
+  color: #eff6ff;
+}
+
+html[data-theme="dark"] .main-content .saved-canvas-card__delete {
+  border: 1px solid #d9363e;
+  background: #1f2937;
+  color: #fca5a5;
+}
+
+html[data-theme="dark"] .main-content .saved-canvas-card__delete:hover,
+html[data-theme="dark"] .main-content .saved-canvas-card__delete:focus-visible {
+  background: #d9363e;
+  color: #ffffff;
+}

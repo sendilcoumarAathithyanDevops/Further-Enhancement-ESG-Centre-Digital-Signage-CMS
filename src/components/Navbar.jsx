@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
 import "./Navbar.css";
 import { NavLink, useNavigate } from "react-router-dom";
-import { HiChevronLeft, HiChevronRight } from "react-icons/hi2";
+import {
+  HiChevronLeft,
+  HiChevronRight,
+  HiComputerDesktop,
+  HiMoon,
+  HiSun,
+} from "react-icons/hi2";
 
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || "http://localhost:5000";
 
@@ -14,7 +20,7 @@ function readStoredUser() {
   }
 }
 
-function Navbar({ isOpen, setIsOpen }) {
+function Navbar({ isOpen, setIsOpen, themeMode, setThemeMode }) {
   const navigate = useNavigate();
   const [user, setUser] = useState(readStoredUser);
 
@@ -56,6 +62,7 @@ function Navbar({ isOpen, setIsOpen }) {
     { name: "Admin Dashboard", icon: "🏠", path: "/admin-dashboard" },
     { name: "Manage Users", icon: "👥", path: "/manage-users" },
     { name: "Manage Projects", icon: "📁", path: "/manage-projects" },
+    { name: "Media Library", icon: "🖼️", path: "/media-library" },
     { name: "My Canvas", icon: "🎨", path: "/canvas" },
     { name: "Manage Templates", icon: "🧩", path: "/manage-templates" },
     { name: "Display Manager", icon: "🖥️", path: "/display-manager" },
@@ -73,6 +80,14 @@ function Navbar({ isOpen, setIsOpen }) {
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
   const menuItems = role === "admin" ? adminMenu : producerMenu;
+  const themeLabels = { system: "System", light: "Light", dark: "Dark" };
+  const nextTheme = { system: "light", light: "dark", dark: "system" };
+  const ThemeIcon =
+    themeMode === "dark"
+      ? HiMoon
+      : themeMode === "light"
+        ? HiSun
+        : HiComputerDesktop;
 
   const handleLogout = async () => {
     try {
@@ -159,6 +174,17 @@ function Navbar({ isOpen, setIsOpen }) {
           ))}
         </nav>
       </div>
+
+      <button
+        className="theme-toggle"
+        type="button"
+        onClick={() => setThemeMode(nextTheme[themeMode])}
+        aria-label={`Color theme: ${themeLabels[themeMode]}. Click to change.`}
+        title={`Color theme: ${themeLabels[themeMode]}`}
+      >
+        <ThemeIcon size={20} aria-hidden="true" />
+        {isOpen && <span>Theme: {themeLabels[themeMode]}</span>}
+      </button>
 
       <button
         className="signout-button"

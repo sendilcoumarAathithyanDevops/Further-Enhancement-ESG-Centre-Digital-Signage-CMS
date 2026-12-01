@@ -269,6 +269,44 @@
   margin: 0 auto;
 }
 
+.theme-toggle {
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  transition: background 0.18s ease;
+}
+
+.theme-toggle:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+html[data-theme="dark"] .navbar .theme-toggle {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #14532d;
+}
+
+html[data-theme="dark"] .navbar .theme-toggle:hover {
+  background: #f0fdf4;
+}
+
+.navbar.closed .theme-toggle {
+  width: 52px;
+  margin: 0 auto;
+  padding: 0;
+}
+
 .logout-overlay {
   position: fixed;
   inset: 0;

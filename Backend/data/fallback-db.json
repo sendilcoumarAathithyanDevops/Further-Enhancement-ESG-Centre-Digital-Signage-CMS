@@ -194,6 +194,32 @@
       "duration_seconds": 10,
       "created_at": "2026-11-19T13:32:02.346Z",
       "updated_at": "2026-11-19T13:32:02.346Z"
+    },
+    {
+      "project_id": 13,
+      "name": "Welcome to Our Environmental Initiative",
+      "canvas_order": 1,
+      "width": 1920,
+      "height": 1080,
+      "background_color": "#87CEEB",
+      "background_image_path": null,
+      "canvas_id": 110,
+      "duration_seconds": 10,
+      "created_at": "2026-11-25T02:45:19.321Z",
+      "updated_at": "2026-11-25T02:45:19.321Z"
+    },
+    {
+      "project_id": 13,
+      "name": "Simple Text",
+      "canvas_order": 2,
+      "width": 1920,
+      "height": 1080,
+      "background_color": "#FFC107",
+      "background_image_path": null,
+      "canvas_id": 111,
+      "duration_seconds": 10,
+      "created_at": "2026-11-25T02:45:19.421Z",
+      "updated_at": "2026-11-25T02:45:19.421Z"
     }
   ],
   "components": [
@@ -1763,6 +1789,142 @@
       "component_id": 467,
       "created_at": "2026-11-19T13:32:02.438Z",
       "updated_at": "2026-11-19T13:32:02.438Z"
+    },
+    {
+      "canvas_id": 110,
+      "type": "shape",
+      "content_text": "__BACKGROUND_SETTINGS__",
+      "file_path": null,
+      "external_url": null,
+      "position_x": 0,
+      "position_y": 0,
+      "width": 1920,
+      "height": 1080,
+      "rotation": 0,
+      "layer_order": 1,
+      "style_json": "{\"widgetKind\":\"backgroundSettings\",\"backgroundFit\":\"fill\",\"imageOpacity\":1,\"colorOpacity\":1}",
+      "component_id": 468,
+      "created_at": "2026-11-25T02:45:19.339Z",
+      "updated_at": "2026-11-25T02:45:19.339Z"
+    },
+    {
+      "canvas_id": 110,
+      "type": "shape",
+      "content_text": "__TRANSITION_SETTINGS__",
+      "file_path": null,
+      "external_url": null,
+      "position_x": 0,
+      "position_y": 0,
+      "width": 1920,
+      "height": 1080,
+      "rotation": 0,
+      "layer_order": 1,
+      "style_json": "{\"widgetKind\":\"transitionSettings\",\"type\":\"none\"}",
+      "component_id": 469,
+      "created_at": "2026-11-25T02:45:19.355Z",
+      "updated_at": "2026-11-25T02:45:19.355Z"
+    },
+    {
+      "canvas_id": 110,
+      "type": "text",
+      "content_text": "Join us in our mission to reduce, reuse, and recycle.",
+      "file_path": null,
+      "external_url": null,
+      "position_x": 0,
+      "position_y": 0,
+      "width": 500,
+      "height": 200,
+      "rotation": 0,
+      "layer_order": 1,
+      "style_json": "{\"fontSize\":28,\"fontWeight\":\"600\",\"color\":\"#000000\",\"textAlign\":\"left\",\"padding\":18,\"backgroundColor\":\"#FFFFFF\"}",
+      "component_id": 470,
+      "created_at": "2026-11-25T02:45:19.371Z",
+      "updated_at": "2026-11-25T02:45:19.371Z"
+    },
+    {
+      "canvas_id": 110,
+      "type": "image",
+      "content_text": "Upload your favorite eco-friendly image here",
+      "file_path": null,
+      "external_url": null,
+      "position_x": 50,
+      "position_y": 150,
+      "width": 400,
+      "height": 100,
+      "rotation": 0,
+      "layer_order": 2,
+      "style_json": "{\"fontSize\":16,\"fontWeight\":\"600\",\"color\":\"#000000\",\"textAlign\":\"left\",\"padding\":18,\"widgetKind\":\"image\",\"displayMode\":\"individual\",\"objectFit\":\"cover\"}",
+      "component_id": 471,
+      "created_at": "2026-11-25T02:45:19.389Z",
+      "updated_at": "2026-11-25T02:45:19.389Z"
+    },
+    {
+      "canvas_id": 110,
+      "type": "video",
+      "content_text": "Watch our environmental awareness video here",
+      "file_path": null,
+      "external_url": null,
+      "position_x": 250,
+      "position_y": 150,
+      "width": 300,
+      "height": 100,
+      "rotation": 0,
+      "layer_order": 3,
+      "style_json": "{\"fontSize\":16,\"fontWeight\":\"600\",\"color\":\"#000000\",\"textAlign\":\"left\",\"padding\":18,\"widgetKind\":\"video\",\"autoPlay\":true,\"muted\":true,\"loop\":true}",
+      "component_id": 472,
+      "created_at": "2026-11-25T02:45:19.405Z",
+      "updated_at": "2026-11-25T02:45:19.405Z"
+    },
+    {
+      "canvas_id": 111,
+      "type": "shape",
+      "content_text": "__BACKGROUND_SETTINGS__",
+      "file_path": null,
+      "external_url": null,
+      "position_x": 0,
+      "position_y": 0,
+      "width": 1920,
+      "height": 1080,
+      "rotation": 0,
+      "layer_order": 1,
+      "style_json": "{\"widgetKind\":\"backgroundSettings\",\"backgroundFit\":\"fill\",\"imageOpacity\":1,\"colorOpacity\":1}",
+      "component_id": 473,
+      "created_at": "2026-11-25T02:45:19.440Z",
+      "updated_at": "2026-11-25T02:45:19.440Z"
+    },
+    {
+      "canvas_id": 111,
+      "type": "shape",
+      "content_text": "__TRANSITION_SETTINGS__",
+      "file_path": null,
+      "external_url": null,
+      "position_x": 0,
+      "position_y": 0,
+      "width": 1920,
+      "height": 1080,
+      "rotation": 0,
+      "layer_order": 1,
+      "style_json": "{\"widgetKind\":\"transitionSettings\",\"type\":\"none\"}",
+      "component_id": 474,
+      "created_at": "2026-11-25T02:45:19.458Z",
+      "updated_at": "2026-11-25T02:45:19.458Z"
+    },
+    {
+      "canvas_id": 111,
+      "type": "text",
+      "content_text": "This is a simple text widget.",
+      "file_path": null,
+      "external_url": null,
+      "position_x": 0,
+      "position_y": 0,
+      "width": 500,
+      "height": 200,
+      "rotation": 0,
+      "layer_order": 1,
+      "style_json": "{\"fontSize\":28,\"fontWeight\":\"600\",\"color\":\"#000000\",\"textAlign\":\"left\",\"padding\":18,\"backgroundColor\":\"#FFFFFF\"}",
+      "component_id": 475,
+      "created_at": "2026-11-25T02:45:19.477Z",
+      "updated_at": "2026-11-25T02:45:19.477Z"
     }
   ],
   "knowledge_base": [
@@ -2238,8 +2400,8 @@
       "monitor_id": 32,
       "project_id": 12,
       "created_by": 1,
-      "start_at": "2026-11-16 16:15:00",
-      "end_at": "2026-11-16 17:15:00",
+      "start_at": "2026-11-30 16:15:00",
+      "end_at": "2026-11-30 17:15:00",
       "status": "scheduled",
       "notes": null,
       "repeat_days": "[\"monday\",\"tuesday\",\"wednesday\",\"thursday\",\"friday\"]",
@@ -2423,15 +2585,26 @@
     {
       "monitor_name": "default_monitor_1",
       "monitor_key": "default_monitor_1",
-      "pairing_code": "5MN8CS",
-      "pairing_expires_at": "2026-11-17 15:31:36",
+      "pairing_code": "LLQBYN2A",
+      "pairing_expires_at": null,
       "monitor_category": "default",
       "location": "default Display Area",
       "status": "offline",
-      "is_paired": false,
+      "is_paired": 1,
       "monitor_id": 32,
       "created_at": "2026-11-16 15:31:36",
-      "updated_at": "2026-11-16 15:31:36"
+      "updated_at": "2026-11-16 15:31:36",
+      "paired_at": "2026-11-21 12:37:07",
+      "device_token_hash": "4e25ab39221cfee84a493c597a0c05c8c254d6eabab5638c23858616eddf9626",
+      "device_hostname": "LAPTOP-7C1RO8T7",
+      "last_ip_address": "192.168.88.10",
+      "mac_address": "10:3D:1C:A5:67:E3",
+      "agent_version": "1.2.1",
+      "browser_status": "stopped",
+      "last_heartbeat_at": "2026-11-21 12:58:29",
+      "wake_on_wlan_enabled": 0,
+      "last_wake_requested_at": null,
+      "last_connected_at": "2026-11-21 12:58:29"
     }
   ],
   "project_collaborators": [
@@ -2567,13 +2740,26 @@
       "name": "Welcome Page",
       "description": "welcome testing",
       "category": "default",
-      "status": "draft",
+      "status": "published",
       "thumbnail_path": null,
       "is_template": 0,
       "created_from_template_id": null,
       "project_id": 12,
       "created_at": "2026-11-16T15:16:58.017Z",
-      "updated_at": "2026-11-19 13:29:13"
+      "updated_at": "2026-11-21 12:40:59"
+    },
+    {
+      "user_id": 2,
+      "name": "da",
+      "description": "de",
+      "category": "environmental",
+      "status": "draft",
+      "thumbnail_path": null,
+      "is_template": 0,
+      "created_from_template_id": null,
+      "project_id": 13,
+      "created_at": "2026-11-25T02:45:19.302Z",
+      "updated_at": "2026-11-25T02:45:19.302Z"
     }
   ],
   "users": [
@@ -2742,6 +2928,18 @@
       "is_active": 1,
       "created_at": "2026-11-19T13:10:52.571Z",
       "updated_at": "2026-11-19T13:10:52.571Z"
+    },
+    {
+      "template_key": "pp-1795163280522-a926c4",
+      "template_name": "pp",
+      "description": null,
+      "category": "social",
+      "template_data": "{\"pages\":[{\"name\":\"Page 1\",\"order\":1,\"width\":1920,\"height\":1080,\"backgroundColor\":\"#DCEFFC\",\"backgroundImagePath\":null,\"backgroundSettings\":{\"widgetKind\":\"backgroundSettings\",\"backgroundColor\":\"#DCEFFC\",\"backgroundColorOpacity\":1,\"backgroundImagePath\":null,\"backgroundImageOpacity\":1,\"backgroundFit\":\"fill\",\"backgroundPositionX\":50,\"backgroundPositionY\":50,\"backgroundScale\":1,\"backgroundOriginalWidth\":null,\"backgroundOriginalHeight\":null,\"preserveAspectRatio\":true,\"colorOpacity\":1,\"imageOpacity\":1},\"transitionSettings\":{\"type\":\"none\"},\"components\":[{\"type\":\"text\",\"contentText\":\"apple\",\"filePath\":null,\"externalUrl\":null,\"positionX\":510,\"positionY\":475,\"width\":900,\"height\":140,\"rotation\":0,\"layerOrder\":2,\"style\":{\"widgetKind\":\"text\",\"textType\":\"title\",\"fontSize\":32,\"fontWeight\":\"700\",\"fontFamily\":\"Arial, sans-serif\",\"color\":\"#000000\",\"backgroundColor\":\"#ffffff\",\"backgroundOpacity\":0,\"padding\":24,\"textAlign\":\"left\",\"lineHeight\":1.2}},{\"type\":\"image\",\"contentText\":\"Image 1\",\"filePath\":\"/uploads/images/1/1795163099013-858a5aa1-e0cf-416c-88cd-390e60491ef4.png\",\"externalUrl\":null,\"positionX\":1093,\"positionY\":152,\"width\":520,\"height\":520,\"rotation\":0,\"layerOrder\":3,\"style\":{\"widgetKind\":\"image\",\"displayMode\":\"individual\",\"imagePaths\":[\"/uploads/images/1/1795163099013-858a5aa1-e0cf-416c-88cd-390e60491ef4.png\"],\"imageSettings\":[{\"aspectRatioChoice\":\"original\",\"aspectRatio\":1,\"objectFit\":\"cover\",\"focusX\":50,\"focusY\":50,\"originalWidth\":316,\"originalHeight\":316}],\"aspectRatioChoice\":\"original\",\"aspectRatio\":1,\"objectFit\":\"cover\",\"focusX\":50,\"focusY\":50,\"lockAspectRatio\":true}}]},{\"name\":\"Page 2\",\"order\":2,\"width\":1920,\"height\":1080,\"backgroundColor\":\"#ffffff\",\"backgroundImagePath\":null,\"backgroundSettings\":{\"widgetKind\":\"backgroundSettings\",\"backgroundFit\":\"fill\",\"backgroundImageOpacity\":1,\"backgroundColorOpacity\":1,\"backgroundPositionX\":50,\"backgroundPositionY\":50,\"backgroundScale\":1,\"preserveAspectRatio\":true},\"transitionSettings\":{\"type\":\"none\"},\"components\":[]}]}",
+      "created_by": 1,
+      "template_id": 4,
+      "is_active": 1,
+      "created_at": "2026-11-20T08:28:00.525Z",
+      "updated_at": "2026-11-20T08:28:00.525Z"
     }
   ],
   "display_power_schedules": [],
@@ -2752,6 +2950,82 @@
       "page_order": 1,
       "duration_seconds": 10,
       "playlist_page_id": 1
+    }
+  ],
+  "audit_logs": [
+    {
+      "actor_user_id": 1,
+      "actor_username": "admin",
+      "action": "POST",
+      "resource": "/api/admin/monitors/32/reset-pairing",
+      "ip_address": "::1",
+      "audit_log_id": 1,
+      "created_at": "2026-11-21 12:24:20"
+    },
+    {
+      "actor_user_id": 1,
+      "actor_username": "admin",
+      "action": "POST",
+      "resource": "/api/canvases/12/publish",
+      "ip_address": "::1",
+      "audit_log_id": 2,
+      "created_at": "2026-11-21 12:40:59"
+    },
+    {
+      "actor_user_id": 1,
+      "actor_username": "admin",
+      "action": "POST",
+      "resource": "/api/uploads/images",
+      "ip_address": "::1",
+      "audit_log_id": 3,
+      "created_at": "2026-11-23 04:44:11"
+    },
+    {
+      "actor_user_id": 1,
+      "actor_username": "admin",
+      "action": "POST",
+      "resource": "/api/uploads/backgrounds",
+      "ip_address": "::1",
+      "audit_log_id": 4,
+      "created_at": "2026-11-23 04:44:43"
+    },
+    {
+      "actor_user_id": 1,
+      "actor_username": "admin",
+      "action": "POST",
+      "resource": "/api/uploads/images",
+      "ip_address": "::1",
+      "audit_log_id": 5,
+      "created_at": "2026-11-23 04:52:03"
+    }
+  ],
+  "media_assets": [
+    {
+      "media_path": "/uploads/images/1/1795409051176-f6fc0095-41a7-4b99-89a1-837d6b6df68d.jpg",
+      "original_name": "Kita.Ikuyo.600.3841918.jpg",
+      "mime_type": "image/jpeg",
+      "size_bytes": 109853,
+      "owner_user_id": 1,
+      "uploaded_at": "2026-11-23 04:44:11",
+      "updated_at": "2026-11-23 04:44:11"
+    },
+    {
+      "media_path": "/uploads/backgrounds/1/1795409083550-f323517e-4752-4788-9467-6f7283e3de92.jpg",
+      "original_name": "Kita.Ikuyo.600.3841918.jpg",
+      "mime_type": "image/jpeg",
+      "size_bytes": 109853,
+      "owner_user_id": 1,
+      "uploaded_at": "2026-11-23 04:44:43",
+      "updated_at": "2026-11-23 04:44:43"
+    },
+    {
+      "media_path": "/uploads/images/1/1795409523858-9a2a680d-cf95-4b2b-b598-159375a56af7.jpg",
+      "original_name": "Kita.Ikuyo.600.3841918.jpg",
+      "mime_type": "image/jpeg",
+      "size_bytes": 109853,
+      "owner_user_id": 1,
+      "uploaded_at": "2026-11-23 04:52:03",
+      "updated_at": "2026-11-23 04:52:03"
     }
   ]
 }

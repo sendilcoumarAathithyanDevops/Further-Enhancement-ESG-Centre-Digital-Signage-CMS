@@ -9,7 +9,11 @@ const {
   parseRepeatDays,
   schedulesOverlap,
 } = require("./scheduleRecurrence");
-const { isProjectCategoryCompatible } = require("./categoryPolicy");
+const { getDisplayFallbackProject } = require("./displayFallback");
+const {
+  isProjectCategoryAssignable,
+  isProjectCategoryCompatible,
+} = require("./categoryPolicy");
 
 const VALID_CATEGORIES = new Set(["environmental", "social", "governance", "default"]);
 const VALID_SCHEDULE_STATUSES = new Set([
@@ -23,6 +27,8 @@ const VALID_COMMANDS = new Set([
   "restart-browser",
   "reload-project",
   "sleep-pc",
+  "display-off",
+  "display-on",
 ]);
 
 const COMMAND_DB_TYPES = {
@@ -30,6 +36,8 @@ const COMMAND_DB_TYPES = {
   "restart-browser": "restart_browser",
   "reload-project": "reload_project",
   "sleep-pc": "sleep_pc",
+  "display-off": "display_off",
+  "display-on": "display_on",
 };
 
 const COMMAND_EVENT_NAMES = {
@@ -738,9 +746,12 @@ if (result.affectedRows === 0) {
         });
       }
 
+      const pairingExpiresAt = monitor.pairing_expires_at
+        ? new Date(monitor.pairing_expires_at).getTime()
+        : Number.NaN;
       if (
-        monitor.pairing_expires_at &&
-        new Date(monitor.pairing_expires_at).getTime() < Date.now()
+        Number.isFinite(pairingExpiresAt) &&
+        pairingExpiresAt < Date.now()
       ) {
         return res.status(410).json({
           success: false,
@@ -843,6 +854,37 @@ if (result.affectedRows === 0) {
         [monitorId]
       );
 
+      let project = projects[0] || null;
+      if (!project || project.category === "default") {
+        const [activeSchedules] = await db.query(
+          `SELECT project_id
+           FROM monitor_schedules
+           WHERE monitor_id = ? AND status = 'active'
+           ORDER BY start_at DESC, schedule_id DESC
+           LIMIT 1`,
+          [monitorId]
+        );
+        if (activeSchedules.length > 0) {
+          const [scheduledProjects] = await db.query(
+            `SELECT project_id, name, category
+             FROM projects
+             WHERE project_id = ? AND status = 'published'
+             LIMIT 1`,
+            [activeSchedules[0].project_id]
+          );
+          project = scheduledProjects[0] || null;
+        } else {
+          project = await getDisplayFallbackProject(db);
+        }
+      }
+
+      if (!project) {
+        return res.status(503).json({
+          success: false,
+          message: "No active project or published fallback is available.",
+        });
+      }
+
       return res.json({
         success: true,
         monitor: {
@@ -850,7 +892,7 @@ if (result.affectedRows === 0) {
           monitorName: monitor.monitor_name,
           displayPath: `/display/${monitor.pairing_code}`,
         },
-        project: projects[0] || null,
+        project,
       });
     } catch (error) {
       console.error("Current assignment error:", error);
@@ -1141,7 +1183,7 @@ if (result.affectedRows === 0) {
 
     const [projectRows] = await connection.query(
       `SELECT project_id, category, status, is_template
-       FROM projects WHERE project_id = ? LIMIT 1`,
+       FROM projects WHERE project_id = ? LIMIT 1 FOR UPDATE`,
       [projectId]
     );
     if (projectRows.length === 0) {
@@ -1151,14 +1193,23 @@ if (result.affectedRows === 0) {
     }
 
     const project = projectRows[0];
+    const fallbackProject = await getDisplayFallbackProject(connection);
+    if (
+      fallbackProject &&
+      Number(fallbackProject.project_id) === Number(projectId)
+    ) {
+      const error = new Error("The selected fallback project cannot be scheduled on a display.");
+      error.statusCode = 409;
+      throw error;
+    }
     if (project.status !== "published" || project.is_template) {
       const error = new Error("Only published, non-template projects can be scheduled.");
       error.statusCode = 400;
       throw error;
     }
-    if (!isProjectCategoryCompatible(project.category, monitorRows[0].monitor_category)) {
+    if (!isProjectCategoryAssignable(project.category, monitorRows[0].monitor_category)) {
       const error = new Error(
-        "The project category must match the display category or be Default."
+        "Project category must match the display category. Default projects are reserved for fallback."
       );
       error.statusCode = 409;
       throw error;
@@ -1426,14 +1477,20 @@ if (result.affectedRows === 0) {
     );
   }
 
-  async function validateMonitorProject(connection, monitorId, projectId) {
+  async function validateMonitorProject(
+    connection,
+    monitorId,
+    projectId,
+    { allowDefaultFallback = false } = {}
+  ) {
     const [rows] = await connection.query(
       `SELECT m.monitor_id, m.monitor_category,
               p.project_id, p.category, p.status, p.is_template
        FROM monitors m
        JOIN projects p ON p.project_id = ?
        WHERE m.monitor_id = ?
-       LIMIT 1`,
+       LIMIT 1
+       FOR UPDATE`,
       [projectId, monitorId]
     );
     if (rows.length === 0) {
@@ -1442,14 +1499,28 @@ if (result.affectedRows === 0) {
       throw error;
     }
     const row = rows[0];
+    if (!allowDefaultFallback) {
+      const fallbackProject = await getDisplayFallbackProject(connection);
+      if (
+        fallbackProject &&
+        Number(fallbackProject.project_id) === Number(projectId)
+      ) {
+        const error = new Error("The selected fallback project cannot be assigned to a display.");
+        error.statusCode = 409;
+        throw error;
+      }
+    }
     if (row.status !== "published" || row.is_template) {
       const error = new Error("Only published, non-template projects can be displayed.");
       error.statusCode = 400;
       throw error;
     }
-    if (!isProjectCategoryCompatible(row.category, row.monitor_category)) {
+    const categoryAllowed = allowDefaultFallback
+      ? isProjectCategoryCompatible(row.category, row.monitor_category)
+      : isProjectCategoryAssignable(row.category, row.monitor_category);
+    if (!categoryAllowed) {
       const error = new Error(
-        "The project category must match the display category or be Default."
+        "Project category must match the display category. Default projects are reserved for fallback."
       );
       error.statusCode = 409;
       throw error;
@@ -1517,7 +1588,8 @@ if (result.affectedRows === 0) {
   for (const [route, command] of [
     ["launch", "launch-display"],
     ["restart-browser", "restart-browser"],
-    ["sleep", "sleep-pc"],
+    ["sleep-pc", "sleep-pc"],
+    ["sleep", "display-off"],
   ]) {
     app.post(
       `/api/admin/monitors/:monitorId/${route}`,
@@ -1751,12 +1823,22 @@ if (result.affectedRows === 0) {
     const nowDate = new Date();
     const now = toSqlUtc(nowDate);
     try {
-      await db.query(
+      const [endedSchedules] = await db.query(
+        `SELECT schedule_id, monitor_id
+         FROM monitor_schedules
+         WHERE status = 'active' AND end_at <= ?`,
+        [now]
+      );
+
+      const [completedSchedules] = await db.query(
         `UPDATE monitor_schedules
          SET status = 'completed'
          WHERE status = 'active' AND end_at <= ? AND repeat_days IS NULL`,
         [now]
       );
+      if (completedSchedules.affectedRows > 0) {
+        io.emit("scheduler-data-updated", { status: "completed" });
+      }
 
       const [expiredRecurringRows] = await db.query(
         `SELECT schedule_id, status, repeat_days, time_zone,
@@ -1856,6 +1938,69 @@ if (result.affectedRows === 0) {
           console.error(`Unable to activate schedule ${due.schedule_id}:`, error);
         } finally {
           connection.release();
+        }
+      }
+
+      if (endedSchedules.length > 0) {
+        const endedScheduleByMonitor = new Map();
+        for (const schedule of endedSchedules) {
+          if (!endedScheduleByMonitor.has(schedule.monitor_id)) {
+            endedScheduleByMonitor.set(schedule.monitor_id, schedule.schedule_id);
+          }
+        }
+
+        const fallbackProject = await getDisplayFallbackProject(db);
+        if (!fallbackProject) {
+          console.error(
+            "Unable to restore scheduled displays: no published Default fallback project is configured."
+          );
+        } else {
+          const fallbackProjectId = fallbackProject.project_id;
+
+          for (const [monitorId, scheduleId] of endedScheduleByMonitor) {
+            const connection = await db.getConnection();
+            try {
+              await connection.beginTransaction();
+              const [activeSchedules] = await connection.query(
+                `SELECT schedule_id
+                 FROM monitor_schedules
+                 WHERE monitor_id = ? AND status = 'active'
+                 LIMIT 1 FOR UPDATE`,
+                [monitorId]
+              );
+              if (activeSchedules.length > 0) {
+                await connection.rollback();
+                continue;
+              }
+
+              await validateMonitorProject(connection, monitorId, fallbackProjectId, {
+                allowDefaultFallback: true,
+              });
+              await setMonitorProject(connection, monitorId, fallbackProjectId);
+              await connection.commit();
+
+              const updatedAt = new Date().toISOString();
+              io.to(monitorRoom(monitorId)).emit("schedule-updated", {
+                monitorId,
+                projectId: fallbackProjectId,
+                scheduleId,
+                updatedAt,
+              });
+              io.to(monitorRoom(monitorId)).emit("playlist-updated", {
+                monitorId,
+                updatedAt,
+              });
+              io.emit("scheduler-data-updated", { monitorId, scheduleId });
+            } catch (error) {
+              await connection.rollback();
+              console.error(
+                `Unable to restore the configured fallback project after schedule ${scheduleId}:`,
+                error
+              );
+            } finally {
+              connection.release();
+            }
+          }
         }
       }
     } catch (error) {
@@ -2250,13 +2395,17 @@ if (result.affectedRows === 0) {
           `SELECT COUNT(*) AS total_displays,
                   SUM(status = 'online') AS online_displays,
                   SUM(status <> 'online') AS offline_displays
-           FROM monitors`
+           FROM monitors
+           WHERE LOWER(COALESCE(monitor_category, '')) <> 'default'`
         ),
         loadPowerSchedules(),
       ]);
       const today = singaporeNowParts().weekday;
       const enabledToday = schedules.filter(
-        (schedule) => schedule.is_enabled && schedule.repeat_days.includes(today)
+        (schedule) =>
+          normalizeCategory(schedule.monitor_category) !== "default" &&
+          schedule.is_enabled &&
+          schedule.repeat_days.includes(today)
       );
 
       return res.json({
@@ -2317,6 +2466,7 @@ if (result.affectedRows === 0) {
              GROUP BY monitor_id
            ) latest_dps ON latest_dps.power_schedule_id = dps1.power_schedule_id
          ) dps ON dps.monitor_id = m.monitor_id
+         WHERE LOWER(COALESCE(m.monitor_category, '')) <> 'default'
          ORDER BY FIELD(m.monitor_category, 'environmental', 'social', 'governance', 'default'),
                   m.monitor_id ASC`
       );
@@ -2366,7 +2516,13 @@ if (result.affectedRows === 0) {
 
   app.get("/api/admin/power-schedules", requireAdmin, async (req, res) => {
     try {
-      return res.json({ success: true, schedules: await loadPowerSchedules() });
+      const schedules = await loadPowerSchedules();
+      return res.json({
+        success: true,
+        schedules: schedules.filter(
+          (schedule) => normalizeCategory(schedule.monitor_category) !== "default"
+        ),
+      });
     } catch (error) {
       console.error("Load power schedules error:", error);
       return res.status(500).json({
@@ -2525,12 +2681,12 @@ if (result.affectedRows === 0) {
     try {
       const result = await issueAgentCommand({
         monitorId,
-        command: "sleep-pc",
+        command: "display-off",
         requestedBy: req.session.user.user_id,
       });
       return res.status(202).json({
         success: true,
-        message: "Sleep command sent to the display PC.",
+        message: "Kiosk browser will close. The PC and Display Agent remain online.",
         command: result,
       });
     } catch (error) {
@@ -2548,6 +2704,28 @@ if (result.affectedRows === 0) {
       return res.status(400).json({ success: false, message: "Invalid display ID." });
     }
     try {
+      const [monitorRows] = await db.query(
+        `SELECT status FROM monitors WHERE monitor_id = ? LIMIT 1`,
+        [monitorId]
+      );
+      if (monitorRows.length === 0) {
+        return res.status(404).json({ success: false, message: "Display not found." });
+      }
+
+      if (monitorRows[0].status === "online") {
+        const command = await issueAgentCommand({
+          monitorId,
+          command: "display-on",
+          requestedBy: req.session.user.user_id,
+        });
+        return res.status(202).json({
+          success: true,
+          status: command.status,
+          message: "Projector output restored. The laptop remains awake.",
+          command,
+        });
+      }
+
       const result = await issueWakeForMonitor({
         monitorId,
         requestedBy: req.session.user.user_id,
@@ -2674,7 +2852,7 @@ if (result.affectedRows === 0) {
   }
 
   const projectSchedulerEnabled =
-    String(process.env.ENABLE_PROJECT_SCHEDULER || "false").toLowerCase() === "true";
+    String(process.env.ENABLE_PROJECT_SCHEDULER || "true").toLowerCase() === "true";
   const schedulerTimer = projectSchedulerEnabled
     ? setInterval(activateSchedules, SCHEDULER_INTERVAL_MS)
     : null;

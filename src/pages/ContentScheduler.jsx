@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { io } from "socket.io-client";
 import {
   FiCalendar,
   FiClock,
@@ -180,6 +181,25 @@ function ContentScheduler() {
     loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    const socket = io(API_BASE_URL, {
+      transports: ["websocket", "polling"],
+      withCredentials: true,
+    });
+    let refreshTimer;
+    const refreshSoon = () => {
+      window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(() => loadData({ refresh: true }), 350);
+    };
+
+    socket.on("connect", refreshSoon);
+    socket.on("scheduler-data-updated", refreshSoon);
+    return () => {
+      window.clearTimeout(refreshTimer);
+      socket.disconnect();
+    };
+  }, [loadData]);
+
   const filteredSchedules = useMemo(() => {
     const term = search.trim().toLowerCase();
     return schedules.filter((schedule) => {
@@ -203,8 +223,8 @@ function ContentScheduler() {
   );
   const compatibleProjects = projects.filter(
     (project) =>
-      project.category === "default" ||
-      selectedMonitor?.monitor_category === "default" ||
+      project.category !== "default" &&
+      selectedMonitor?.monitor_category !== "default" &&
       project.category === selectedMonitor?.monitor_category
   );
 

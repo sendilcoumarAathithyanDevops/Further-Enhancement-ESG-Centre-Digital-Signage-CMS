@@ -10,8 +10,14 @@ const db = require("./db");
 const { validateProjectLayout } = require("./layoutValidation");
 const { registerSchedulerDisplayFeatures } = require("./schedulerDisplay");
 const {
+  DEFAULT_FALLBACK_PROJECT_NAME,
+  getDisplayFallbackProject,
+  isPublishedFallbackProject,
+  removeFallbackProjectAssignments,
+} = require("./displayFallback");
+const {
   isProjectCategoryAllowed,
-  isProjectCategoryCompatible,
+  isProjectCategoryAssignable,
 } = require("./categoryPolicy");
 const {
   sendSignupVerificationEmail,
@@ -23,6 +29,16 @@ const http = require("http");
 const { Server } = require("socket.io");
 const os = require("os");
 const templateRoutes = require("./routes/templateRoutes");
+const {
+  formatUpcomingSchedules,
+  isUpcomingSchedulesRequest,
+  loadUpcomingSchedules,
+} = require("./ai/aiScheduleAssistant");
+const {
+  formatPublishedProjects,
+  isPublishedProjectsRequest,
+  loadPublishedProjects,
+} = require("./ai/aiPublishedProjects");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -347,6 +363,37 @@ function requireAdmin(req, res, next) {
 
   return next();
 }
+
+function auditAdminChanges(req, res, next) {
+  const user = req.session.user;
+  const method = req.method.toUpperCase();
+  if (
+    user?.role !== "admin" ||
+    !["POST", "PUT", "PATCH", "DELETE"].includes(method) ||
+    req.path === "/logout" ||
+    req.path.startsWith("/ai-support/")
+  ) {
+    return next();
+  }
+
+  const resource = req.originalUrl.split("?")[0].slice(0, 255);
+  const ipAddress = String(req.ip || "").slice(0, 45) || null;
+  res.once("finish", () => {
+    if (res.statusCode < 200 || res.statusCode >= 300) return;
+    db.query(
+      `INSERT INTO audit_logs
+       (actor_user_id, actor_username, action, resource, ip_address)
+       VALUES (?, ?, ?, ?, ?)`,
+      [user.user_id || null, user.username || "Administrator", method, resource, ipAddress]
+    ).catch((error) => {
+      console.error("Unable to record administrator audit log:", error);
+    });
+  });
+
+  return next();
+}
+
+app.use(auditAdminChanges);
 
 function parseJsonValue(value, fallback = {}) {
   if (value === null || value === undefined) return fallback;
@@ -1277,7 +1324,7 @@ app.post("/ai-support/chat", async (req, res) => {
       typeof message.content === "string" &&
       message.content.trim()
     )
-    .slice(-20)
+    .slice(-12)
     .map((message) => ({
       role: message.role,
       content: message.content.trim(),
@@ -1305,6 +1352,58 @@ app.post("/ai-support/chat", async (req, res) => {
     /\b(?:dashboard|overview|summary|statistics|stats|users?|projects?|drafts?|published|archived|displays?|monitors?|screens?)\b/i.test(
       latestUserMessage || ""
     );
+
+  if (isUpcomingSchedulesRequest(latestUserMessage)) {
+    try {
+      const rows = await loadUpcomingSchedules(db);
+      const result = formatUpcomingSchedules(rows, req.body.timeZone);
+      return res.json({
+        success: true,
+        message: result.message,
+        tool: {
+          name: "upcoming_content_schedules",
+          label: "Upcoming schedules",
+        },
+        data: {
+          count: result.schedules.length,
+          truncated: result.truncated,
+          schedules: result.schedules,
+        },
+      });
+    } catch (error) {
+      console.error("AI upcoming schedules query error:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to retrieve upcoming schedules right now.",
+      });
+    }
+  }
+
+  if (isPublishedProjectsRequest(latestUserMessage)) {
+    try {
+      const rows = await loadPublishedProjects(db);
+      const result = formatPublishedProjects(rows);
+      return res.json({
+        success: true,
+        message: result.message,
+        tool: {
+          name: "published_projects",
+          label: "Published projects (read-only)",
+        },
+        data: {
+          count: result.projects.length,
+          truncated: result.truncated,
+          projects: result.projects,
+        },
+      });
+    } catch (error) {
+      console.error("AI published projects query error:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to retrieve published projects right now.",
+      });
+    }
+  }
 
   if (asksForDisplayStatus) {
     if (user.role !== "admin") {
@@ -1420,15 +1519,15 @@ app.post("/ai-support/chat", async (req, res) => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: process.env.OLLAMA_SUPPORT_MODEL || "bonsai-2",
+        model: process.env.OLLAMA_SUPPORT_MODEL || "qwen3.6:latest",
         stream: false,
+        keep_alive: process.env.OLLAMA_KEEP_ALIVE || "10m",
         think: false,
-        options: { num_gpu: 0 },
+        options: { num_gpu: 0, num_predict: 384 },
         messages: [
           {
             role: "system",
-            content:
-              "You are the support assistant for the CMS content management system. Give concise, helpful guidance for producers and administrators. Offer short, original ESG title and caption suggestions when asked, but do not save or publish them. Do not claim to know live display status unless display data is provided. When an administrator dashboard snapshot is provided, use only its facts and disclose its sync time. Do not claim to perform actions that require account access. Delete operations are not available through this assistant; never claim to delete or offer a delete action. If the user asks how to create, make, or generate a template, do not give generic instructions for manually creating one in the CMS. Tell them AI Support can build it, ask what kind of template they want, and offer Environmental project, Community or social impact, Governance or policy, Event announcement, or Video presentation.",
+            content: `You are the support assistant embedded in the CMS. The signed-in user's role is ${user.role}. Give concise, helpful guidance for producers and administrators. Do not make a blanket claim that you cannot access the CMS account; describe only the specific CMS data and actions available in this chat. Use server-provided schedule results when present. Display status and dashboard data are administrator-only and must come from the server-provided results; do not invent live data. The chat can draft signage content and ESG copy, but it does not save or publish that content. For schedule requests, help prepare a practical plan and ask for missing project, display, timeframe, or cadence details; do not claim a schedule has been saved. Administrators can enter approved plans in Content Scheduler, while producers may need an administrator to save them. AI Support can generate a reusable template through its explicit confirmation flow; when asked, help collect the template type and requirements rather than saying you cannot create one. Offer Environmental project, Community or social impact, Governance or policy, Event announcement, or Video presentation as template types. Format responses using readable Markdown with headings, **bold**, *italic*, <u>underlined</u> text, lists, and paragraphs. Do not wrap the whole answer in a code block. Delete operations are not available through this assistant; never claim to delete or offer a delete action.`,
           },
           ...(dashboardContext
             ? [{ role: "system", content: dashboardContext }]
@@ -1678,6 +1777,25 @@ async function refreshAIDashboardSnapshot() {
 app.get("/api/admin/dashboard", requireAdmin, async (req, res) => {
   try {
     const dashboard = await loadAdminDashboardData();
+    const auditCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 19)
+      .replace("T", " ");
+    const [weeklyAuditLogs] = await db.query(
+      "SELECT * FROM audit_logs WHERE created_at >= ? ORDER BY created_at DESC",
+      [auditCutoff]
+    );
+    const [recentAuditLogs] = await db.query(
+      "SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 8"
+    );
+    const formatAuditLog = (entry) => ({
+      id: entry.audit_log_id,
+      username: entry.actor_username,
+      action: entry.action,
+      resource: entry.resource,
+      ipAddress: entry.ip_address,
+      createdAt: entry.created_at,
+    });
     return res.json({
       success: true,
       user: {
@@ -1685,7 +1803,13 @@ app.get("/api/admin/dashboard", requireAdmin, async (req, res) => {
         username: req.session.user.username,
         role: req.session.user.role,
       },
-      dashboard,
+      dashboard: {
+        ...dashboard,
+        audit: {
+          lastSevenDays: weeklyAuditLogs.length,
+          recent: recentAuditLogs.map(formatAuditLog),
+        },
+      },
     });
   } catch (error) {
     console.error("Admin dashboard error:", error);
@@ -2509,10 +2633,33 @@ app.post(
   "/api/uploads/images",
   requireAuth,
   createUploadMiddleware("images", "files", true),
-  (req, res) => {
+  async (req, res) => {
     const files = Array.isArray(req.files) ? req.files : [];
     if (files.length === 0) {
       return res.status(400).json({ success: false, message: "Select at least one image." });
+    }
+
+    try {
+      await Promise.all(
+        files.map((file) =>
+          persistUploadedMedia("images", req.session.user.user_id, file)
+        )
+      );
+    } catch (error) {
+      await Promise.all(
+        files.map((file) =>
+          fs.promises.unlink(file.path).catch((cleanupError) => {
+            if (cleanupError.code !== "ENOENT") {
+              console.error("Unable to clean up failed media upload:", cleanupError);
+            }
+          })
+        )
+      );
+      console.error("Image media metadata error:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to save media information. Run the media catalog migration and try again.",
+      });
     }
 
     return res.status(201).json({
@@ -2531,9 +2678,24 @@ app.post(
   "/api/uploads/videos",
   requireAuth,
   createUploadMiddleware("videos", "file", false),
-  (req, res) => {
+  async (req, res) => {
     if (!req.file) {
       return res.status(400).json({ success: false, message: "Select a video file." });
+    }
+
+    try {
+      await persistUploadedMedia("videos", req.session.user.user_id, req.file);
+    } catch (error) {
+      await fs.promises.unlink(req.file.path).catch((cleanupError) => {
+        if (cleanupError.code !== "ENOENT") {
+          console.error("Unable to clean up failed media upload:", cleanupError);
+        }
+      });
+      console.error("Video media metadata error:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to save media information. Run the media catalog migration and try again.",
+      });
     }
 
     return res.status(201).json({
@@ -2552,11 +2714,26 @@ app.post(
   "/api/uploads/backgrounds",
   requireAuth,
   createUploadMiddleware("backgrounds", "file", false),
-  (req, res) => {
+  async (req, res) => {
     if (!req.file) {
       return res.status(400).json({
         success: false,
         message: "Select a background image.",
+      });
+    }
+
+    try {
+      await persistUploadedMedia("backgrounds", req.session.user.user_id, req.file);
+    } catch (error) {
+      await fs.promises.unlink(req.file.path).catch((cleanupError) => {
+        if (cleanupError.code !== "ENOENT") {
+          console.error("Unable to clean up failed media upload:", cleanupError);
+        }
+      });
+      console.error("Background media metadata error:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to save media information. Run the media catalog migration and try again.",
       });
     }
 
@@ -2596,6 +2773,341 @@ app.post(
     }
   }
 );
+
+const MEDIA_CATEGORIES = new Set(["environmental", "social", "governance"]);
+const MEDIA_KINDS = new Set(["images", "videos", "backgrounds"]);
+
+async function persistUploadedMedia(kind, userId, file) {
+  const mediaPath = getUploadedPublicPath(kind, userId, file);
+  await db.query(
+    `INSERT INTO media_assets
+     (media_path, original_name, mime_type, size_bytes, owner_user_id)
+     VALUES (?, ?, ?, ?, ?)`,
+    [mediaPath, file.originalname, file.mimetype, file.size, userId]
+  );
+}
+
+async function scanMediaFiles() {
+  const mediaFiles = [];
+  for (const kind of MEDIA_KINDS) {
+    const kindDirectory = path.join(UPLOAD_ROOT, kind);
+    const ownerDirectories = await fs.promises.readdir(kindDirectory, {
+      withFileTypes: true,
+    });
+    for (const ownerDirectory of ownerDirectories) {
+      if (!ownerDirectory.isDirectory()) continue;
+      const ownerDirectoryPath = path.join(kindDirectory, ownerDirectory.name);
+      const files = await fs.promises.readdir(ownerDirectoryPath, {
+        withFileTypes: true,
+      });
+      for (const entry of files) {
+        if (!entry.isFile()) continue;
+        const absolutePath = path.join(ownerDirectoryPath, entry.name);
+        const stats = await fs.promises.stat(absolutePath);
+        mediaFiles.push({
+          path: `/${path.relative(UPLOAD_ROOT, absolutePath).split(path.sep).join("/")}`,
+          kind,
+          fileName: entry.name,
+          ownerUserId: Number(ownerDirectory.name) || null,
+          size: stats.size,
+          modifiedAt: stats.mtime.toISOString(),
+        });
+      }
+    }
+  }
+  return mediaFiles;
+}
+
+function addMediaReference(referenceMap, mediaPath, reference) {
+  const safePath = cleanUploadPath(mediaPath);
+  if (!safePath) return;
+  const references = referenceMap.get(safePath) || [];
+  references.push(reference);
+  referenceMap.set(safePath, references);
+}
+
+function collectMediaPathsFromStyleJson(style, mediaPaths) {
+  if (!style || typeof style !== "object") return;
+  const visit = (value) => {
+    if (typeof value === "string") {
+      const safePath = cleanUploadPath(value);
+      if (safePath) mediaPaths.add(safePath);
+      return;
+    }
+    if (Array.isArray(value)) {
+      value.forEach(visit);
+      return;
+    }
+    if (value && typeof value === "object") {
+      Object.values(value).forEach(visit);
+    }
+  };
+  visit(style);
+}
+
+async function loadMediaCatalog() {
+  const [files, metadataResult, canvasResult, componentResult, projectResult] =
+    await Promise.all([
+      scanMediaFiles(),
+      db.query("SELECT * FROM media_assets"),
+      db.query("SELECT * FROM canvases"),
+      db.query("SELECT * FROM components"),
+      db.query("SELECT * FROM projects"),
+    ]);
+  const metadataByPath = new Map(
+    metadataResult[0].map((record) => [record.media_path, record])
+  );
+  const canvasesById = new Map(
+    canvasResult[0].map((canvas) => [Number(canvas.canvas_id), canvas])
+  );
+  const projectsById = new Map(
+    projectResult[0].map((project) => [Number(project.project_id), project])
+  );
+  const referencesByPath = new Map();
+
+  for (const canvas of canvasResult[0]) {
+    const project = projectsById.get(Number(canvas.project_id));
+    const reference = {
+      projectId: canvas.project_id,
+      projectName: project?.name || "Unknown project",
+      projectCategory: project?.category || null,
+      projectStatus: project?.status || null,
+      canvasId: canvas.canvas_id,
+      canvasName: canvas.name,
+      usage: "Page background",
+    };
+    addMediaReference(referencesByPath, canvas.background_image_path, reference);
+  }
+
+  for (const component of componentResult[0]) {
+    const canvas = canvasesById.get(Number(component.canvas_id));
+    const project = canvas && projectsById.get(Number(canvas.project_id));
+    const reference = {
+      projectId: project?.project_id || null,
+      projectName: project?.name || "Unknown project",
+      projectCategory: project?.category || null,
+      projectStatus: project?.status || null,
+      canvasId: canvas?.canvas_id || component.canvas_id,
+      canvasName: canvas?.name || "Unknown page",
+      usage: component.type || "Media",
+    };
+    const componentMediaPaths = new Set();
+    const componentPath = cleanUploadPath(component.file_path);
+    if (componentPath) componentMediaPaths.add(componentPath);
+    collectMediaPathsFromStyleJson(
+      parseJsonValue(component.style_json, {}),
+      componentMediaPaths
+    );
+    for (const mediaPath of componentMediaPaths) {
+      addMediaReference(referencesByPath, mediaPath, reference);
+    }
+  }
+
+  return files.map((file) => {
+    const metadata = metadataByPath.get(file.path);
+    const references = referencesByPath.get(file.path) || [];
+    return {
+      ...file,
+      originalName: metadata?.original_name || file.fileName,
+      mimeType: metadata?.mime_type || null,
+      category: metadata?.category_tag || null,
+      uploadedAt: metadata?.uploaded_at || file.modifiedAt,
+      referenceCount: references.length,
+      references,
+    };
+  });
+}
+
+function filterMediaCatalog(media, query) {
+  const search = String(query.search || "").trim().toLowerCase();
+  const category = String(query.category || "").trim().toLowerCase();
+  const kind = String(query.kind || "").trim().toLowerCase();
+  return media.filter((file) => {
+    if (category && category !== "all" && file.category !== category) return false;
+    if (kind && kind !== "all" && file.kind !== kind) return false;
+    if (!search) return true;
+    return [file.originalName, file.fileName, file.path, file.kind]
+      .some((value) => String(value || "").toLowerCase().includes(search));
+  });
+}
+
+app.get("/api/admin/media", requireAdmin, async (req, res) => {
+  try {
+    const media = filterMediaCatalog(await loadMediaCatalog(), req.query);
+    return res.json({
+      success: true,
+      media,
+      total: media.length,
+      categories: [...MEDIA_CATEGORIES],
+    });
+  } catch (error) {
+    console.error("Media library error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to load the media library. Check that the media catalog migration has been run.",
+    });
+  }
+});
+
+app.patch("/api/admin/media", requireAdmin, async (req, res) => {
+  try {
+    const mediaPath = cleanUploadPath(req.body.path);
+    const category =
+      req.body.category == null || req.body.category === ""
+        ? null
+        : String(req.body.category).trim().toLowerCase();
+    if (!mediaPath || !MEDIA_KINDS.has(mediaPath.split("/")[2])) {
+      return res.status(400).json({ success: false, message: "Invalid media path." });
+    }
+    if (category && !MEDIA_CATEGORIES.has(category)) {
+      return res.status(400).json({ success: false, message: "Invalid media category." });
+    }
+
+    const media = await loadMediaCatalog();
+    const file = media.find((item) => item.path === mediaPath);
+    if (!file) {
+      return res.status(404).json({ success: false, message: "Media file not found." });
+    }
+    const [existingRows] = await db.query(
+      "SELECT media_path FROM media_assets WHERE media_path = ?",
+      [mediaPath]
+    );
+    if (existingRows.length > 0) {
+      await db.query(
+        "UPDATE media_assets SET category_tag = ? WHERE media_path = ?",
+        [category, mediaPath]
+      );
+    } else {
+      await db.query(
+        `INSERT INTO media_assets
+         (media_path, original_name, mime_type, size_bytes, owner_user_id, category_tag)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          mediaPath,
+          file.originalName,
+          file.mimeType || "application/octet-stream",
+          file.size,
+          file.ownerUserId,
+          category,
+        ]
+      );
+    }
+    return res.json({ success: true, path: mediaPath, category });
+  } catch (error) {
+    console.error("Media category update error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to update the media category.",
+    });
+  }
+});
+
+app.get("/api/admin/audit-logs", requireAdmin, async (req, res) => {
+  try {
+    const limit = clamp(toInteger(req.query.limit, 50, 1), 1, 100);
+    const [rows] = await db.query(
+      `SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT ${limit}`
+    );
+    return res.json({
+      success: true,
+      logs: rows.map((entry) => ({
+        id: entry.audit_log_id,
+        username: entry.actor_username,
+        action: entry.action,
+        resource: entry.resource,
+        ipAddress: entry.ip_address,
+        createdAt: entry.created_at,
+      })),
+    });
+  } catch (error) {
+    console.error("Admin audit log error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to load audit logs.",
+    });
+  }
+});
+
+app.get("/api/internal/displays", requireAdmin, async (req, res) => {
+  try {
+    const [rows] = await db.query(
+      `SELECT monitor_id, monitor_name, monitor_category, location, status,
+              last_connected_at
+       FROM monitors
+       ORDER BY monitor_id`
+    );
+    return res.json({ success: true, displays: rows });
+  } catch (error) {
+    console.error("Internal display API error:", error);
+    return res.status(500).json({ success: false, message: "Unable to load displays." });
+  }
+});
+
+app.get("/api/internal/playlists", requireAdmin, async (req, res) => {
+  try {
+    const [itemsResult, pagesResult, projectResult] = await Promise.all([
+      db.query("SELECT * FROM monitor_playlist_items"),
+      db.query("SELECT * FROM monitor_playlist_pages"),
+      db.query("SELECT project_id, name, category, status FROM projects"),
+    ]);
+    const projectsById = new Map(
+      projectResult[0].map((project) => [Number(project.project_id), project])
+    );
+    const pagesByItem = new Map();
+    for (const page of pagesResult[0]) {
+      const pages = pagesByItem.get(Number(page.playlist_item_id)) || [];
+      pages.push(page);
+      pagesByItem.set(Number(page.playlist_item_id), pages);
+    }
+    const playlists = itemsResult[0]
+      .filter((item) => item.is_active === 1 || item.is_active === true)
+      .map((item) => ({
+        ...item,
+        project: projectsById.get(Number(item.project_id)) || null,
+        pages: (pagesByItem.get(Number(item.playlist_item_id)) || [])
+          .sort((left, right) => Number(left.page_order) - Number(right.page_order)),
+      }));
+    return res.json({ success: true, playlists });
+  } catch (error) {
+    console.error("Internal playlist API error:", error);
+    return res.status(500).json({ success: false, message: "Unable to load playlists." });
+  }
+});
+
+app.get("/api/internal/schedules", requireAdmin, async (req, res) => {
+  try {
+    const [schedulesResult, displaysResult, projectsResult] = await Promise.all([
+      db.query("SELECT * FROM monitor_schedules"),
+      db.query("SELECT monitor_id, monitor_name FROM monitors"),
+      db.query("SELECT project_id, name, category FROM projects"),
+    ]);
+    const displaysById = new Map(
+      displaysResult[0].map((display) => [Number(display.monitor_id), display])
+    );
+    const projectsById = new Map(
+      projectsResult[0].map((project) => [Number(project.project_id), project])
+    );
+    const schedules = schedulesResult[0].map((schedule) => ({
+      ...schedule,
+      display: displaysById.get(Number(schedule.monitor_id)) || null,
+      project: projectsById.get(Number(schedule.project_id)) || null,
+    }));
+    return res.json({ success: true, schedules });
+  } catch (error) {
+    console.error("Internal schedule API error:", error);
+    return res.status(500).json({ success: false, message: "Unable to load schedules." });
+  }
+});
+
+app.get("/api/internal/media", requireAdmin, async (req, res) => {
+  try {
+    const media = filterMediaCatalog(await loadMediaCatalog(), req.query);
+    return res.json({ success: true, media, total: media.length });
+  } catch (error) {
+    console.error("Internal media API error:", error);
+    return res.status(500).json({ success: false, message: "Unable to load media." });
+  }
+});
 
 app.delete("/api/uploads", requireAuth, async (req, res) => {
   try {
@@ -2907,6 +3419,7 @@ app.delete(
 app.get("/api/canvases", requireAuth, async (req, res) => {
   try {
     const userId = req.session.user.user_id;
+    const isAdmin = req.session.user.role === "admin";
 
     if (db.getStatus().source === "fallback") {
       const [[projects], [collaborators], [canvases], [users]] = await Promise.all([
@@ -2943,7 +3456,7 @@ app.get("/api/canvases", requireAuth, async (req, res) => {
 
         const isOwner = project.user_id === userId;
         const collaboratorRole = collaboratorByProjectId.get(project.project_id);
-        if (!isOwner && !collaboratorRole) continue;
+        if (!isAdmin && !isOwner && !collaboratorRole) continue;
 
         const projectCanvases = canvases.filter(
           (canvas) => canvas.project_id === project.project_id
@@ -3013,10 +3526,11 @@ app.get("/api/canvases", requireAuth, async (req, res) => {
     JOIN users u ON u.user_id = p.user_id
     LEFT JOIN canvases c ON c.project_id = p.project_id
     LEFT JOIN project_collaborators pc ON pc.project_id = p.project_id
-    WHERE (p.user_id = ? OR pc.user_id = ?) AND p.is_template = FALSE
+    WHERE p.is_template = FALSE
+      AND (? = 'admin' OR p.user_id = ? OR pc.user_id = ?)
     GROUP BY p.project_id, p.name, p.description, p.category, p.status, p.updated_at, u.username
     ORDER BY p.updated_at DESC`,
-    [userId, userId, userId, userId]
+    [userId, userId, req.session.user.role, userId, userId]
   );
 
     const firstCanvasIds = projects
@@ -3237,9 +3751,10 @@ app.get("/api/canvases/:id/layout-validation", requireAuth, async (req, res) => 
     const [projects] = await db.query(
       `SELECT project_id
        FROM projects
-       WHERE project_id = ? AND user_id = ? AND is_template = FALSE
+       WHERE project_id = ? AND is_template = FALSE
+         AND (user_id = ? OR ? = 'admin')
        LIMIT 1`,
-      [projectId, req.session.user.user_id]
+      [projectId, req.session.user.user_id, req.session.user.role]
     );
     if (projects.length === 0) {
       return res.status(404).json({
@@ -3371,9 +3886,10 @@ app.post("/api/canvases/:id/publish", requireAuth, async (req, res) => {
     const [rows] = await db.query(
       `SELECT project_id, status
        FROM projects
-       WHERE project_id = ? AND user_id = ?
+       WHERE project_id = ? AND is_template = FALSE
+         AND (user_id = ? OR ? = 'admin')
        LIMIT 1`,
-      [projectId, userId]
+      [projectId, userId, req.session.user.role]
     );
 
     if (rows.length === 0) {
@@ -3404,8 +3920,9 @@ app.post("/api/canvases/:id/publish", requireAuth, async (req, res) => {
     const [result] = await db.query(
       `UPDATE projects
        SET status = ?, updated_at = NOW()
-       WHERE project_id = ? AND user_id = ?`,
-      [newStatus, projectId, userId]
+       WHERE project_id = ? AND is_template = FALSE
+         AND (user_id = ? OR ? = 'admin')`,
+      [newStatus, projectId, userId, req.session.user.role]
     );
 
     if (result.affectedRows === 0) {
@@ -3453,10 +3970,14 @@ app.delete("/api/canvases/:id", requireAuth, async (req, res) => {
 
     await connection.beginTransaction();
 
-    // 🔒 Check ownership first
+    // Restrict deletion to an owned project or an administrator-managed project.
     const [rows] = await connection.query(
-      `SELECT project_id FROM projects WHERE project_id = ? AND user_id = ? LIMIT 1`,
-      [projectId, userId]
+      `SELECT project_id
+       FROM projects
+       WHERE project_id = ? AND is_template = FALSE
+         AND (user_id = ? OR ? = 'admin')
+       LIMIT 1`,
+      [projectId, userId, req.session.user.role]
     );
 
     if (rows.length === 0) {
@@ -3861,10 +4382,10 @@ app.post("/monitors", requireAdmin, async (req, res) => {
       });
     }
 
-    if (!VALID_MONITOR_CATEGORIES.has(category)) {
+    if (!VALID_CATEGORIES.has(category)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid category.",
+        message: "Displays must use Environmental, Social, or Governance category.",
       });
     }
 
@@ -3958,39 +4479,30 @@ app.get("/api/display-manager/projects", requireAdmin, async (req, res) => {
             'canvas_order', c.canvas_order,
             'name', c.name
           )
-        ) AS pages,
-        mpi.monitor_id AS assigned_monitor_id,
-        m.monitor_name AS assigned_monitor_name
+        ) AS pages
       FROM projects p
 
       LEFT JOIN canvases c
         ON p.project_id = c.project_id
 
-      LEFT JOIN monitor_playlist_items mpi
-        ON p.project_id = mpi.project_id
-        AND mpi.is_active = TRUE
-
-      LEFT JOIN monitors m
-        ON mpi.monitor_id = m.monitor_id
-
       WHERE p.is_template = FALSE
         AND p.status = 'published'
-        AND (? = 'default' OR p.category = ? OR p.category = 'default')
+        AND p.category = ?
+        AND p.category <> 'default'
 
       GROUP BY
         p.project_id,
         p.name,
         p.description,
         p.category,
-        p.status,
-        mpi.monitor_id,
-        m.monitor_name
+        p.status
 
       ORDER BY p.updated_at DESC
       `,
-      [category, category]
+      [category]
     );
 
+    const fallbackProject = await getDisplayFallbackProject(db);
     // Convert JSON string to object
     const formattedProjects = projects.map((project) => {
 
@@ -4014,7 +4526,9 @@ app.get("/api/display-manager/projects", requireAdmin, async (req, res) => {
         pages
       };
 
-    });
+    }).filter(
+      (project) => Number(project.project_id) !== Number(fallbackProject?.project_id)
+    );
 
     return res.json({
       success: true,
@@ -4027,6 +4541,115 @@ app.get("/api/display-manager/projects", requireAdmin, async (req, res) => {
       success: false,
       message: "Unable to load projects.",
     });
+  }
+});
+
+app.get("/api/admin/display-fallback", requireAdmin, async (req, res) => {
+  try {
+    const [projectRows] = await db.query(
+      `SELECT project_id, name, category, status, is_template
+       FROM projects
+       WHERE category = ? AND status = ?
+       ORDER BY name ASC, project_id ASC`,
+      ["default", "published"]
+    );
+    const projects = projectRows.filter(isPublishedFallbackProject);
+    const [settings] = await db.query(
+      `SELECT project_id
+       FROM display_fallback_settings
+       WHERE setting_id = ?
+       LIMIT 1`,
+      [1]
+    );
+    const selectedProjectId = settings.length > 0
+      ? settings[0].project_id
+      : projects.find((project) => project.name === DEFAULT_FALLBACK_PROJECT_NAME)?.project_id;
+    const selectedProject = projects.find(
+      (project) => Number(project.project_id) === Number(selectedProjectId)
+    );
+
+    return res.json({
+      success: true,
+      projects: projects.map(({ project_id, name }) => ({ project_id, name })),
+      fallbackProjectId: selectedProject?.project_id ?? "",
+      warning: settings.length > 0 && !selectedProject
+        ? "The saved fallback is no longer a published Default project. Choose and save a replacement."
+        : "",
+    });
+  } catch (error) {
+    console.error("Get display fallback settings error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to load fallback project settings.",
+    });
+  }
+});
+
+app.put("/api/admin/display-fallback", requireAdmin, async (req, res) => {
+  const projectId = Number(req.body?.projectId);
+  if (!Number.isInteger(projectId) || projectId <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: "Select a valid fallback project.",
+    });
+  }
+
+  let connection;
+  try {
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+    const [projectRows] = await connection.query(
+      `SELECT project_id, category, status, is_template
+       FROM projects
+       WHERE project_id = ?
+       LIMIT 1
+       FOR UPDATE`,
+      [projectId]
+    );
+    const project = projectRows.find(isPublishedFallbackProject);
+    if (!project) {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: "Fallback must be a published, non-template Default project.",
+      });
+    }
+
+    const cleanup = await removeFallbackProjectAssignments(connection, projectId);
+    await connection.query(
+      "DELETE FROM display_fallback_settings WHERE setting_id = ?",
+      [1]
+    );
+    await connection.query(
+      `INSERT INTO display_fallback_settings (setting_id, project_id)
+       VALUES (?, ?)`,
+      [1, projectId]
+    );
+    await connection.commit();
+    req.app.get("io").emit("playlist-updated", {
+      fallbackProjectId: projectId,
+      updatedAt: new Date().toISOString(),
+    });
+    req.app.get("io").emit("scheduler-data-updated", {
+      fallbackProjectId: projectId,
+      cancelledSchedules: cleanup.cancelledSchedules,
+    });
+    return res.json({
+      success: true,
+      fallbackProjectId: projectId,
+      removedPlaylistAssignments: cleanup.removedPlaylistAssignments,
+      cancelledSchedules: cleanup.cancelledSchedules,
+      message: "Fallback project saved and reserved from display assignments.",
+    });
+  } catch (error) {
+    if (connection) await connection.rollback().catch(() => {});
+    console.error("Save display fallback settings error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to save fallback project settings.",
+    });
+  } finally {
+    if (connection) connection.release();
   }
 });
 
@@ -4204,6 +4827,18 @@ app.put("/api/monitors/:monitorId/playlist", requireAdmin, async (req, res) => {
       });
     }
 
+    const fallbackProject = await getDisplayFallbackProject(connection);
+    if (
+      fallbackProject &&
+      uniqueProjectIds.includes(Number(fallbackProject.project_id))
+    ) {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: "The selected fallback project cannot be assigned to a display playlist.",
+      });
+    }
+
     if (uniqueProjectIds.length > 0) {
       const placeholders = uniqueProjectIds.map(() => "?").join(",");
 
@@ -4212,6 +4847,7 @@ app.put("/api/monitors/:monitorId/playlist", requireAdmin, async (req, res) => {
         SELECT project_id, category, status, is_template
         FROM projects
         WHERE project_id IN (${placeholders})
+        FOR UPDATE
         `,
         uniqueProjectIds
       );
@@ -4241,42 +4877,13 @@ app.put("/api/monitors/:monitorId/playlist", requireAdmin, async (req, res) => {
           });
         }
 
-        if (!isProjectCategoryCompatible(project.category, monitor.monitor_category)) {
+        if (!isProjectCategoryAssignable(project.category, monitor.monitor_category)) {
           await connection.rollback();
           return res.status(400).json({
             success: false,
-            message: "Project category must match the monitor category or be Default.",
+            message: "Project category must match the display category. Default projects are reserved for fallback.",
           });
         }
-      }
-    }
-
-    // Prevent project from being used by another monitor
-    if (uniqueProjectIds.length > 0) {
-      const placeholders = uniqueProjectIds.map(() => "?").join(",");
-
-      const [existingAssignments] = await connection.query(
-        `
-    SELECT
-      mpi.project_id,
-      m.monitor_name
-    FROM monitor_playlist_items mpi
-    JOIN monitors m
-      ON mpi.monitor_id = m.monitor_id
-    WHERE mpi.project_id IN (${placeholders})
-      AND mpi.monitor_id <> ?
-      AND mpi.is_active = TRUE
-    LIMIT 1
-    `,
-        [...uniqueProjectIds, monitorId]
-      );
-
-      if (existingAssignments.length > 0) {
-        await connection.rollback();
-        return res.status(409).json({
-          success: false,
-          message: `This project is already assigned to ${existingAssignments[0].monitor_name}.`,
-        });
       }
     }
 
@@ -4424,7 +5031,7 @@ app.get("/api/monitor-display/:tokenCode", async (req, res) => {
 
     const monitor = monitorRows[0];
 
-    const [playlistRows] = await db.query(
+    let [playlistRows] = await db.query(
       `
       SELECT
         mpi.playlist_item_id,
@@ -4445,6 +5052,58 @@ app.get("/api/monitor-display/:tokenCode", async (req, res) => {
       `,
       [monitor.monitor_id]
     );
+
+    if (playlistRows.length === 1 && playlistRows[0].category === "default") {
+      const fallbackProject = await getDisplayFallbackProject(db);
+      if (!fallbackProject) {
+        throw new Error("No published Default fallback project has been configured.");
+      }
+      playlistRows = [{
+        ...fallbackProject,
+        project_name: fallbackProject.name,
+        display_order: playlistRows[0].display_order,
+      }];
+    }
+
+    if (playlistRows.length === 0) {
+      const [activeSchedules] = await db.query(
+        `SELECT project_id
+         FROM monitor_schedules
+         WHERE monitor_id = ? AND status = 'active'
+         ORDER BY start_at DESC, schedule_id DESC
+         LIMIT 1`,
+        [monitor.monitor_id]
+      );
+
+      const isScheduleActive = activeSchedules.length > 0;
+      let fallbackProjects;
+      if (isScheduleActive) {
+        [fallbackProjects] = await db.query(
+            `SELECT project_id, name AS project_name, description, category, status
+             FROM projects
+             WHERE project_id = ? AND status = 'published'
+             LIMIT 1`,
+            [activeSchedules[0].project_id]
+          );
+      } else {
+        const fallbackProject = await getDisplayFallbackProject(db);
+        fallbackProjects = fallbackProject ? [fallbackProject] : [];
+      }
+
+      if (fallbackProjects.length !== 1) {
+        throw new Error(
+          isScheduleActive
+            ? "The active scheduled project is unavailable."
+            : "No published Default fallback project has been configured."
+        );
+      }
+
+      playlistRows = [{
+        ...fallbackProjects[0],
+        project_name: fallbackProjects[0].project_name || fallbackProjects[0].name,
+        display_order: 1,
+      }];
+    }
 
     const playlist = [];
 

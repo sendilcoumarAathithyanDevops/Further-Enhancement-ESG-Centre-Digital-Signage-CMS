@@ -192,6 +192,15 @@
   font-size: 1.3rem;
 }
 
+html[data-theme="dark"] .main-content .scheduler-page :is(
+  .scheduler-summary-card > div,
+  .scheduler-display-icon
+) {
+  background: #111827;
+  border: 1px solid #dcfce7;
+  color: #dcfce7;
+}
+
 .scheduler-summary-card span {
   display: block;
   color: #6b7c74;
@@ -374,6 +383,24 @@
   background: #f8fbff;
 }
 
+html[data-theme="dark"] .main-content .scheduler-page .scheduler-section,
+html[data-theme="dark"] .main-content .scheduler-page .scheduler-display-card {
+  background: #1f2937;
+  border-color: #374151;
+}
+
+html[data-theme="dark"] .main-content .scheduler-page .scheduler-card-grid > div,
+html[data-theme="dark"] .main-content .scheduler-page .scheduler-card-block {
+  background: #111827;
+  border-color: #374151;
+}
+
+html[data-theme="dark"] .main-content .scheduler-page .scheduler-empty-inline,
+html[data-theme="dark"] .main-content .scheduler-page .scheduler-table-empty {
+  background: #1f2937;
+  border-color: #4b5563;
+}
+
 .scheduler-command {
   display: flex;
   gap: 10px;
@@ -409,6 +436,108 @@
   color: #795600;
 }
 
+html[data-theme="dark"] .main-content .scheduler-page .scheduler-command {
+  background: #24352b;
+  color: #dcfce7;
+}
+
+html[data-theme="dark"] .main-content .scheduler-page .scheduler-command--failed,
+html[data-theme="dark"] .main-content .scheduler-page .scheduler-command--timed_out {
+  background: #4a2528;
+}
+
+html[data-theme="dark"] .main-content .scheduler-page :is(
+  .scheduler-command--waiting_for_reconnect,
+  .scheduler-command--pending,
+  .scheduler-command--sent,
+  .scheduler-command--acknowledged
+) {
+  background: #3b321c;
+}
+
+html[data-theme="dark"] .main-content .scheduler-page :is(
+  h1, h2, h3, h4, h5, h6, p, label, legend, span, strong, small,
+  li, th, td, a, summary, dt, dd, button, input, textarea, select
+) {
+  color: #dcfce7 !important;
+}
+
+html[data-theme="dark"] .main-content .scheduler-page :is(
+  .scheduler-button--secondary,
+  .scheduler-actions-row button,
+  .scheduler-table-actions button,
+  .scheduler-modal__header button,
+  .scheduler-day-buttons button
+) {
+  background: #24352b;
+  border-color: #365544;
+}
+
+html[data-theme="dark"] .main-content .scheduler-page :is(
+  .scheduler-button--primary,
+  .scheduler-day-buttons button.is-selected
+) {
+  background: #14532d;
+  border-color: #22c55e;
+}
+
+html[data-theme="dark"] .main-content .scheduler-page :is(
+  .scheduler-button--wake,
+  .scheduler-actions-row button:nth-child(2)
+) {
+  background: #3b321c;
+  border-color: #635121;
+}
+
+html[data-theme="dark"] .main-content .scheduler-page .scheduler-button--danger {
+  background: #7f1d1d;
+  border-color: #b91c1c;
+}
+
+html[data-theme="dark"] .main-content .scheduler-page :is(
+  .scheduler-state, .scheduler-category-pill, .scheduler-schedule-status
+) {
+  background: #24352b;
+  border-color: #365544;
+}
+
+html[data-theme="dark"] .main-content .scheduler-page :is(
+  .scheduler-state--offline, .scheduler-state--sleeping,
+  .scheduler-schedule-status--cancelled
+) {
+  background: #374151;
+  border-color: #4b5563;
+}
+
+html[data-theme="dark"] .main-content .scheduler-page :is(
+  .scheduler-state--waking,
+  .scheduler-category-pill--governance,
+  .scheduler-category-pill--default
+) {
+  background: #3b321c;
+  border-color: #635121;
+}
+
+html[data-theme="dark"] .main-content .scheduler-page .scheduler-category-pill--social {
+  background: #1e3a5f;
+  border-color: #365b86;
+}
+
+html[data-theme="dark"] .main-content .scheduler-page .scheduler-alert--error {
+  background: #4a2528;
+  border-color: #713338;
+}
+
+html[data-theme="dark"] .main-content .scheduler-page .scheduler-alert--success {
+  background: #24352b;
+  border-color: #365544;
+}
+
+html[data-theme="dark"] .main-content .scheduler-page .scheduler-table-wrap {
+  background: #1f2937;
+  border-color: #374151;
+}
+
 .scheduler-actions-row {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -418,6 +547,14 @@
 
 .scheduler-actions-row--wide {
   grid-template-columns: 1fr 1fr;
+}
+
+.scheduler-actions-row--commands {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.scheduler-actions-row--power {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .scheduler-actions-row button {
@@ -526,6 +663,17 @@
 
 .scheduler-modal--confirm {
   width: min(520px, 100%);
+}
+
+html[data-theme="dark"] .main-content .scheduler-page .scheduler-modal--form {
+  border: 3px solid #374151;
+  background: #111827;
+}
+
+html[data-theme="dark"] .main-content .scheduler-page .scheduler-modal__header,
+html[data-theme="dark"] .main-content .scheduler-page .scheduler-modal--form .scheduler-form,
+html[data-theme="dark"] .main-content .scheduler-page .scheduler-modal--form .scheduler-modal-actions {
+  background: #111827;
 }
 
 .scheduler-modal__header {
