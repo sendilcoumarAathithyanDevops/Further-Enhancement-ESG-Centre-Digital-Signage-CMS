@@ -30,6 +30,8 @@ function DisplayManager() {
     const [displays, setDisplays] = useState([]);
     const [selectedCategory, setSelectedCategory] = useState("environmental");
     const [loading, setLoading] = useState(true);
+    const [lastRefreshed, setLastRefreshed] = useState(null);
+    const [refreshError, setRefreshError] = useState("");
 
     const [selectedMonitor, setSelectedMonitor] = useState(null);
     const [availableProjects, setAvailableProjects] = useState([]);
@@ -43,26 +45,36 @@ function DisplayManager() {
     const [fallbackWarning, setFallbackWarning] = useState("");
     const [fallbackSuccess, setFallbackSuccess] = useState("");
 
-    const loadDisplays = async () => {
-        try {
-            setLoading(true);
+    const loadDisplays = async (showLoading = true) => {
+    try {
+        if (showLoading) setLoading(true);
 
-            const res = await fetch("http://localhost:5000/monitors", {
-                method: "GET",
-                credentials: "include",
-            });
+        const res = await fetch("http://localhost:5000/monitors", {
+            method: "GET",
+            credentials: "include",
+        });
 
-            const data = await res.json();
-
-            if (data.success) {
-                setDisplays(data.monitors);
-            }
-        } catch (err) {
-            console.error("Load displays error:", err);
-        } finally {
-            setLoading(false);
+        if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
         }
-    };
+
+        const data = await res.json();
+
+        if (!data.success || !Array.isArray(data.monitors)) {
+            throw new Error(data.message || "Failed to load monitors");
+        }
+
+        setDisplays(data.monitors);
+        setLastRefreshed(new Date());
+        setRefreshError("");
+    } catch (err) {
+        console.error("Display refresh failed:", err);
+        setRefreshError("Unable to refresh display status.");
+    } finally {
+        if (showLoading) setLoading(false);
+    }
+};
+
 
     const loadFallbackSettings = async () => {
         setFallbackSettingsLoading(true);
@@ -93,6 +105,14 @@ function DisplayManager() {
     useEffect(() => {
         loadDisplays();
         loadFallbackSettings();
+
+        const interval = setInterval(() => {
+            if (!document.hidden) {
+                loadDisplays(false);
+            }
+        }, 10000);
+
+        return () => clearInterval(interval);
     }, []);
 
     const saveFallbackProject = async () => {
@@ -421,9 +441,24 @@ function DisplayManager() {
                     <span className="display-manager-count-pill">
                         {totalDisplays} display{totalDisplays === 1 ? "" : "s"}
                     </span>
+
+                    <div className="dm-refresh-info">
+                        {lastRefreshed
+                            ? `Last refreshed: ${lastRefreshed.toLocaleTimeString("en-SG")}`
+                            : "Waiting for first update..."}
+                        {refreshError && <p role="alert">{refreshError}</p>}
+                    </div>
                 </div>
 
                 <div className="display-manager-header__actions">
+                    <button 
+                        type="button"
+                        className="display-manager-button display-manager-button--refresh"
+                        onClick={() => loadDisplays(false)}
+                    >
+                        Refresh Now
+                    </button>
+
                     <select
                         value={selectedCategory}
                         onChange={(e) => setSelectedCategory(e.target.value)}
@@ -562,6 +597,7 @@ function DisplayManager() {
                             <th>Token ID</th>
                             <th>Token Code</th>
                             <th>Status</th>
+                            <th>Last Connected</th>
                             <th>Playlist</th>
                             <th>Action</th>
                             <th>Delete</th>
@@ -571,11 +607,11 @@ function DisplayManager() {
                     <tbody>
                         {loading ? (
                             <tr>
-                                <td colSpan="8">Loading displays...</td>
+                                <td colSpan="10">Loading displays...</td>
                             </tr>
                         ) : displays.length === 0 ? (
                             <tr>
-                                <td colSpan="8">No displays found.</td>
+                                <td colSpan="10">No displays found.</td>
                             </tr>
                         ) : (
                             displays.map((display, index) => (
@@ -608,6 +644,16 @@ function DisplayManager() {
                                         </span>
                                     </td>
 
+                                    <td>    
+                                        {display.last_connected_at
+                                            ? new Date(display.last_connected_at).toLocaleString("en-SG", {
+                                                dateStyle: "medium",
+                                                timeStyle: "short",
+                                             })
+                                            : "Never connected"}
+                                    </td>
+
+            
                                     <td>
                                         {Number(display.playlist_count) > 0 ? (
                                             <div className="dm-playlist-summary">
