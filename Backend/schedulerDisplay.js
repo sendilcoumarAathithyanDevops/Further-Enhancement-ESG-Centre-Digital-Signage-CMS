@@ -2015,7 +2015,6 @@ if (result.affectedRows === 0) {
         `SELECT monitor_id
          FROM monitors
          WHERE status IN ('online', 'updating')
-           AND is_paired = TRUE
            AND (last_heartbeat_at IS NULL OR last_heartbeat_at < ?)`,
         [cutoff]
       );
