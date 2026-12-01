@@ -2348,6 +2348,15 @@
       "request_id": "dfe2ffee-17ac-4306-9a3d-97bbf54539e4",
       "status": "pending",
       "message": "Preparing Wake-on-WLAN packet."
+    },
+    {
+      "monitor_id": 19,
+      "requested_by": 1,
+      "command_type": "wake_pc",
+      "request_id": "85885d1a-839b-4bcb-b928-c307dfdc85c0",
+      "status": "timed_out",
+      "message": "Wake-on-WLAN was not confirmed because no heartbeat resumed within 90 seconds.",
+      "completed_at": "2026-12-01 09:23:22"
     }
   ],
   "monitor_playlist_items": [
@@ -2508,7 +2517,7 @@
       "is_paired": 1,
       "paired_at": "2026-07-08 04:00:49",
       "wake_on_wlan_enabled": 0,
-      "last_wake_requested_at": "2026-07-08 04:10:28"
+      "last_wake_requested_at": "2026-12-01 09:21:52"
     },
     {
       "monitor_id": 20,
@@ -2997,6 +3006,15 @@
       "ip_address": "::1",
       "audit_log_id": 5,
       "created_at": "2026-11-23 04:52:03"
+    },
+    {
+      "actor_user_id": 1,
+      "actor_username": "admin",
+      "action": "POST",
+      "resource": "/api/admin/monitors/19/wake-now",
+      "ip_address": "::1",
+      "audit_log_id": 6,
+      "created_at": "2026-12-01 09:21:52"
     }
   ],
   "media_assets": [
