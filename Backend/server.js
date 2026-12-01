@@ -33,12 +33,12 @@ const {
   formatUpcomingSchedules,
   isUpcomingSchedulesRequest,
   loadUpcomingSchedules,
-} = require("./aiScheduleAssistant");
+} = require("./ai/aiScheduleAssistant");
 const {
   formatPublishedProjects,
   isPublishedProjectsRequest,
   loadPublishedProjects,
-} = require("./aiPublishedProjects");
+} = require("./ai/aiPublishedProjects");
 
 const app = express();
 const PORT = process.env.PORT || 5000;

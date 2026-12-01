@@ -1,4 +1,4 @@
-const { isValidTimeZone, parseRepeatDays } = require("./scheduleRecurrence");
+const { isValidTimeZone, parseRepeatDays } = require("../scheduleRecurrence");
 
 const MAX_UPCOMING_SCHEDULES = 50;
 
