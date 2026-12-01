@@ -360,6 +360,18 @@
   color: #d97706;
 }
 
+/* Enhancement 2: Updating monitor status */
+.display-manager-page .dm-status.updating {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+/* Enhancement 2: Sleeping monitor status */
+.display-manager-page .dm-status.sleeping {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
 .display-manager-page .users-table button {
   border: none;
   background: #4f8c62;

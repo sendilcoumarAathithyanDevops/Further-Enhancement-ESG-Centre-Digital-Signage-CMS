@@ -245,18 +245,54 @@ function registerSchedulerDisplayFeatures({ app, io, db, requireAdmin }) {
     };
 
     const extra = statusColumns[status] ? `, ${statusColumns[status]}` : "";
-    await db.query(
+
+    
+   
+    const allowedPreviousStatuses = {
+      sent: ["pending"],
+      acknowledged: ["pending", "sent"],
+      waiting_for_reconnect: ["pending", "sent"],
+      completed: ["pending", "sent", "acknowledged", "waiting_for_reconnect"],
+      failed: ["pending", "sent", "acknowledged"],
+      timed_out: ["pending", "sent", "acknowledged", "waiting_for_reconnect"],
+    };
+
+
+    const previousStatuses = allowedPreviousStatuses[status];
+
+    if (!previousStatuses) {
+      return false;
+    }
+
+    const placeholders = previousStatuses.map(() => "?").join(", ");
+
+    const [result] = await db.query(
       `UPDATE monitor_commands
-       SET status = ?, message = ?${extra}
-       WHERE request_id = ? AND monitor_id = ?`,
-      [status, cleanText(message, 500) || null, requestId, monitorId]
+     SET status = ?, message = ?${extra}
+     WHERE request_id = ?
+       AND monitor_id = ?
+       AND status IN (${placeholders})`,
+      [
+        status,
+        cleanText(message, 500) || null,
+        requestId,
+        monitorId,
+        ...previousStatuses,
+      ]
     );
+
+
+if (result.affectedRows === 0) {
+    return false;
+}
+
 
     emitCommandStatus(monitorId, {
       requestId,
       status,
       message: cleanText(message, 500),
     });
+    return true;
   }
 
   function clearCommandTimeout(requestId) {
@@ -320,8 +356,37 @@ function registerSchedulerDisplayFeatures({ app, io, db, requireAdmin }) {
       issuedAt: new Date().toISOString(),
     };
 
-    agentSocket.emit("display-command", commandPayload);
-    await updateCommand(requestId, monitorId, "sent", "Command sent to display PC.");
+    
+
+
+    if (["reload-project", "restart-browser"].includes(command)) {
+      const [result] = await db.query(
+        `UPDATE monitors
+         SET status = 'updating'
+         WHERE monitor_id = ?
+           AND status IN ('online', 'updating')
+           AND last_heartbeat_at >= UTC_TIMESTAMP() - INTERVAL 90 SECOND`,
+        [monitorId]
+      );
+
+      if (result.affectedRows > 0) {
+        io.emit("monitor-status-updated", {
+          monitorId,
+          status: "updating",
+        });
+      }
+    }
+
+    await updateCommand(
+      requestId,
+      monitorId,
+      "sent",
+      "Command sent to display PC."
+    );
+
+  
+
+
 
     const timeout = setTimeout(async () => {
       try {
@@ -333,13 +398,46 @@ function registerSchedulerDisplayFeatures({ app, io, db, requireAdmin }) {
           rows.length > 0 &&
           ["pending", "sent", "acknowledged"].includes(rows[0].status)
         ) {
-          await updateCommand(
+          
+          const commandTimedOut = await updateCommand(
             requestId,
             monitorId,
             "timed_out",
             "The display PC did not complete the command in time."
           );
-        }
+
+          if (!commandTimedOut) {
+            return;
+          }
+
+
+          if (["reload-project", "restart-browser"].includes(command)) {
+            const [result] = await db.query(
+              `UPDATE monitors
+                 SET status = 'online'
+                 WHERE monitor_id = ?
+                   AND status = 'updating'
+                   AND last_heartbeat_at >= UTC_TIMESTAMP() - INTERVAL 90 SECOND
+                   AND NOT EXISTS (
+                       SELECT 1
+                       FROM monitor_commands
+                       WHERE monitor_id = ?
+                         AND request_id <> ?
+                         AND command_type IN ('reload_project', 'restart_browser')
+                         AND status IN ('pending', 'sent', 'acknowledged')
+                  )`,
+              [monitorId, monitorId, requestId]
+            );
+
+            if (result.affectedRows > 0) {
+              io.emit("monitor-status-updated", {
+                monitorId,
+                status: "online",
+              });
+            }
+          }
+
+       }
       } catch (error) {
         console.error("Command timeout update failed:", error);
       } finally {
@@ -348,6 +446,7 @@ function registerSchedulerDisplayFeatures({ app, io, db, requireAdmin }) {
     }, COMMAND_TIMEOUT_MS);
 
     commandTimeoutByRequest.set(requestId, timeout);
+    agentSocket.emit("display-command", commandPayload);
 
     return {
       commandId: result.insertId,
@@ -479,6 +578,16 @@ function registerSchedulerDisplayFeatures({ app, io, db, requireAdmin }) {
           ]
         );
 
+        const [monitorRows] = await db.query(
+          `SELECT status FROM monitors WHERE monitor_id = ? LIMIT 1`,
+          [socket.agentMonitorId]
+        );
+
+        const currentMonitorStatus = monitorRows[0]?.status;
+
+        if (!currentMonitorStatus) return;
+
+
         const wakeScreenAfterHeartbeat = await completePendingWake(socket.agentMonitorId);
         if (wakeScreenAfterHeartbeat) {
           socket.emit("wake-screen-requested", { reason: "wake heartbeat resumed" });
@@ -486,7 +595,7 @@ function registerSchedulerDisplayFeatures({ app, io, db, requireAdmin }) {
 
         io.emit("monitor-status-updated", {
           monitorId: socket.agentMonitorId,
-          status: "online",
+          status: currentMonitorStatus,
           browserStatus: cleanText(payload.browserStatus, 30),
           lastHeartbeatAt: new Date().toISOString(),
         });
@@ -502,20 +611,27 @@ function registerSchedulerDisplayFeatures({ app, io, db, requireAdmin }) {
         if (!requestId) return;
 
         try {
-          await updateCommand(
+          const commandUpdated = await updateCommand(
             requestId,
             socket.agentMonitorId,
             status,
             payload.message || `Command ${status}.`
           );
 
-          if (status === "completed") {
+          if (!commandUpdated) {
+            return;
+          }
+
+          if (["completed", "failed"].includes(status)) {
             const [commandRows] = await db.query(
               `SELECT command_type FROM monitor_commands
                WHERE request_id = ? AND monitor_id = ? LIMIT 1`,
               [requestId, socket.agentMonitorId]
             );
-            if (commandRows[0]?.command_type === "sleep_pc") {
+            if (
+              status === "completed" &&
+              commandRows[0]?.command_type === "sleep_pc"
+            ) {
               await db.query(
                 `UPDATE monitors SET status = 'offline' WHERE monitor_id = ?`,
                 [socket.agentMonitorId]
@@ -525,6 +641,37 @@ function registerSchedulerDisplayFeatures({ app, io, db, requireAdmin }) {
                 status: "offline",
               });
             }
+
+            if (
+              ["reload_project", "restart_browser"].includes(
+                commandRows[0]?.command_type
+              )
+            ) {
+              const [result] = await db.query(
+                `UPDATE monitors
+         SET status = 'online'
+         WHERE monitor_id = ?
+           AND status = 'updating'
+           AND last_heartbeat_at >= UTC_TIMESTAMP() - INTERVAL 90 SECOND
+           AND NOT EXISTS (
+               SELECT 1
+               FROM monitor_commands
+               WHERE monitor_id = ?
+                 AND request_id <> ?
+                 AND command_type IN ('reload_project', 'restart_browser')
+                 AND status IN ('pending', 'sent', 'acknowledged')
+           )`,
+                [socket.agentMonitorId, socket.agentMonitorId, requestId]
+              );
+
+              if (result.affectedRows > 0) {
+                io.emit("monitor-status-updated", {
+                  monitorId: socket.agentMonitorId,
+                  status: "online",
+                });
+              }
+            }
+
           }
 
           if (["completed", "failed"].includes(status)) {
