@@ -1,6 +1,6 @@
 {
-  "serverUrl": "http://10.177.19.194:5000",
-  "displayUrlBase": "http://10.177.19.194:3000",
+  "serverUrl": "http://172.17.72.88:5000",
+  "displayUrlBase": "http://172.17.72.88:3000",
   "monitorId": 1,
   "deviceToken": "example-device-token-from-pairing",
   "displayPath": "/display/ENVTV001",
