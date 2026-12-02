@@ -1,0 +1,14 @@
+{
+  "serverUrl": "http://10.177.19.70:5000",
+  "displayUrlBase": "http://10.177.19.70:3000",
+  "monitorId": 7,
+  "monitorName": "social_monitor_2",
+  "pairingCode": "SOC007",
+  "deviceToken": "",
+  "displayPath": "/display/SOC007",
+  "chromePath": "",
+  "autoLaunch": true,
+  "allowSleep": false,
+  "autoDiscoverServer": false,
+  "discoveryPort": 41234
+}
