@@ -782,7 +782,7 @@ html[data-theme="dark"] .main-content .display-manager-page .dm-mini-category.un
 
 .display-manager-page .dm-summary-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 120px 108px;
+  grid-template-columns: minmax(0, 1fr) 120px 32px;
   align-items: center;
   gap: 12px;
   padding: 14px 16px;
@@ -790,6 +790,45 @@ html[data-theme="dark"] .main-content .display-manager-page .dm-mini-category.un
   border-radius: 14px;
   margin-bottom: 8px;
   max-width: 100%;
+  cursor: grab;
+}
+
+.display-manager-page .dm-summary-row:active {
+  cursor: grabbing;
+}
+
+.display-manager-page .dm-summary-row.is-dragging {
+  opacity: 0.45;
+}
+
+.display-manager-page .dm-summary-row.drop-before {
+  box-shadow: inset 0 3px 0 #16a34a;
+}
+
+.display-manager-page .dm-summary-row.drop-after {
+  box-shadow: inset 0 -3px 0 #16a34a;
+}
+
+.display-manager-page .dm-summary-project {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.display-manager-page .dm-summary-project > span {
+  min-width: 0;
+}
+
+.display-manager-page .dm-drag-handle {
+  flex: 0 0 auto;
+  color: #6b7280;
+}
+
+.display-manager-page .dm-reorder-instructions {
+  margin: -4px 0 12px;
+  color: #6b7280;
+  font-size: 13px;
 }
 
 .display-manager-page .dm-summary-row span {

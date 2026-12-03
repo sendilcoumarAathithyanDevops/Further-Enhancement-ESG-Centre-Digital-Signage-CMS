@@ -6,6 +6,7 @@ import {
     FiGlobe,
     FiUsers,
     FiShield,
+    FiMenu,
 } from "react-icons/fi";
 
 function SummaryCard({ icon, label, value, helper, tone }) {
@@ -37,6 +38,9 @@ function DisplayManager() {
     const [availableProjects, setAvailableProjects] = useState([]);
     const [playlistItems, setPlaylistItems] = useState([]);
     const [playlistLoading, setPlaylistLoading] = useState(false);
+    const [playlistStep, setPlaylistStep] = useState(1);
+    const [draggedPlaylistProjectId, setDraggedPlaylistProjectId] = useState(null);
+    const [playlistDropTarget, setPlaylistDropTarget] = useState(null);
     const [fallbackProjects, setFallbackProjects] = useState([]);
     const [fallbackProjectId, setFallbackProjectId] = useState("");
     const [fallbackSettingsLoading, setFallbackSettingsLoading] = useState(true);
@@ -209,6 +213,7 @@ function DisplayManager() {
     const openPlaylistManager = async (monitor) => {
         try {
             setSelectedMonitor(monitor);
+            setPlaylistStep(1);
             setAvailableProjects([]);
             setPlaylistItems([]);
             setPlaylistLoading(true);
@@ -263,6 +268,9 @@ function DisplayManager() {
 
     const closePlaylistManager = () => {
         setSelectedMonitor(null);
+        setPlaylistStep(1);
+        setDraggedPlaylistProjectId(null);
+        setPlaylistDropTarget(null);
         setAvailableProjects([]);
         setPlaylistItems([]);
     };
@@ -344,23 +352,63 @@ function DisplayManager() {
 
     };
 
-    const movePlaylistItem = (projectId, direction) => {
-        const currentIndex = playlistItems.findIndex(
-            (item) => item.projectId === projectId
-        );
+    const getPlaylistDropPosition = (event) => {
+        const bounds = event.currentTarget.getBoundingClientRect();
+        return event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
+    };
 
-        if (currentIndex === -1) return;
+    const handlePlaylistDragStart = (event, projectId) => {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", String(projectId));
+        setDraggedPlaylistProjectId(projectId);
+    };
 
-        const newIndex = currentIndex + direction;
+    const handlePlaylistDragOver = (event, projectId) => {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        setPlaylistDropTarget({
+            projectId,
+            position: getPlaylistDropPosition(event),
+        });
+    };
 
-        if (newIndex < 0 || newIndex >= playlistItems.length) return;
+    const handlePlaylistDrop = (event, targetProjectId) => {
+        event.preventDefault();
+        const draggedProjectId =
+            Number(event.dataTransfer.getData("text/plain")) || draggedPlaylistProjectId;
+        const position = getPlaylistDropPosition(event);
 
-        const updated = [...playlistItems];
-        const temp = updated[currentIndex];
-        updated[currentIndex] = updated[newIndex];
-        updated[newIndex] = temp;
+        setPlaylistItems((currentItems) => {
+            const sourceIndex = currentItems.findIndex(
+                (item) => item.projectId === draggedProjectId
+            );
+            const targetIndex = currentItems.findIndex(
+                (item) => item.projectId === targetProjectId
+            );
 
-        setPlaylistItems(updated);
+            if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) {
+                return currentItems;
+            }
+
+            const updatedItems = [...currentItems];
+            const [draggedItem] = updatedItems.splice(sourceIndex, 1);
+            let insertIndex = targetIndex + (position === "after" ? 1 : 0);
+
+            if (sourceIndex < insertIndex) {
+                insertIndex -= 1;
+            }
+
+            updatedItems.splice(insertIndex, 0, draggedItem);
+            return updatedItems;
+        });
+
+        setDraggedPlaylistProjectId(null);
+        setPlaylistDropTarget(null);
+    };
+
+    const handlePlaylistDragEnd = () => {
+        setDraggedPlaylistProjectId(null);
+        setPlaylistDropTarget(null);
     };
 
     const savePlaylist = async () => {
@@ -691,8 +739,8 @@ function DisplayManager() {
                     <div className="dm-modal wide">
                         <div className="dm-modal-header">
                             <div>
-                                <h2>Manage Playlist</h2>
-                                <p>{selectedMonitor.monitor_name}</p>
+                                <h2>{playlistStep === 1 ? "Choose Projects" : "Arrange Playlist"}</h2>
+                                <p>{selectedMonitor.monitor_name} - Step {playlistStep} of 2</p>
                             </div>
 
                             <button className="dm-close-btn" onClick={closePlaylistManager}>
@@ -702,10 +750,13 @@ function DisplayManager() {
 
                         {playlistLoading ? (
                             <p>Loading playlist...</p>
-                        ) : (
+                        ) : playlistStep === 1 ? (
                             <div className="dm-modal-content single">
                                 <div className="dm-project-list full">
-                                    <h3>Available Projects</h3>
+                                    <h3>
+                                        Available Projects
+                                        {playlistItems.length > 0 && ` (${playlistItems.length} selected)`}
+                                    </h3>
 
                                     {availableProjects.length === 0 ? (
                                         <p>
@@ -803,56 +854,75 @@ function DisplayManager() {
                                         })
                                     )}
                                 </div>
+                            </div>
+                        ) : (
+                            <div className="dm-modal-content single">
+                                <div className="dm-selected-summary">
+                                    <h3>Playlist Order</h3>
+                                    {playlistItems.length > 0 && (
+                                        <p className="dm-reorder-instructions">
+                                            Drag projects to reorder. The top project plays first; the bottom plays last.
+                                        </p>
+                                    )}
 
-                                {playlistItems.length > 0 && (
-                                    <div className="dm-selected-summary">
-                                        <h3>Playlist Order</h3>
-
-                                        {playlistItems.map((item, index) => (
-                                            <div className="dm-summary-row" key={item.projectId}>
+                                    {playlistItems.length > 0 && playlistItems.map((item, index) => (
+                                        <div
+                                            className={[
+                                                "dm-summary-row",
+                                                draggedPlaylistProjectId === item.projectId && "is-dragging",
+                                                playlistDropTarget?.projectId === item.projectId &&
+                                                    `drop-${playlistDropTarget.position}`,
+                                            ].filter(Boolean).join(" ")}
+                                            key={item.projectId}
+                                            draggable="true"
+                                            onDragStart={(event) =>
+                                                handlePlaylistDragStart(event, item.projectId)
+                                            }
+                                            onDragOver={(event) =>
+                                                handlePlaylistDragOver(event, item.projectId)
+                                            }
+                                            onDrop={(event) =>
+                                                handlePlaylistDrop(event, item.projectId)
+                                            }
+                                            onDragEnd={handlePlaylistDragEnd}
+                                        >
+                                            <div className="dm-summary-project">
+                                                <FiMenu className="dm-drag-handle" aria-hidden="true" />
                                                 <span>
                                                     {index + 1}. {item.projectName}
                                                 </span>
-
-                                                <p>
-                                                    {item.pages.length} pages
-                                                </p>
-                                                <div className="dm-order-buttons horizontal">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => movePlaylistItem(item.projectId, -1)}
-                                                    >
-                                                        ↑
-                                                    </button>
-
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => movePlaylistItem(item.projectId, 1)}
-                                                    >
-                                                        ↓
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        className="dm-remove-playlist-item"
-                                                        aria-label={`Remove ${item.projectName} from playlist`}
-                                                        title="Remove from playlist"
-                                                        onClick={() =>
-                                                            setPlaylistItems((currentItems) =>
-                                                                currentItems.filter(
-                                                                    (currentItem) =>
-                                                                        Number(currentItem.projectId) !==
-                                                                        Number(item.projectId)
-                                                                )
-                                                            )
-                                                        }
-                                                    >
-                                                        ×
-                                                    </button>
-                                                </div>
                                             </div>
-                                        ))}
-                                    </div>
-                                )}
+
+                                            <p>
+                                                {item.pages.length} pages
+                                            </p>
+                                            <div className="dm-order-buttons horizontal">
+                                                <button
+                                                    type="button"
+                                                    className="dm-remove-playlist-item"
+                                                    aria-label={`Remove ${item.projectName} from playlist`}
+                                                    title="Remove from playlist"
+                                                    onClick={() =>
+                                                        setPlaylistItems((currentItems) =>
+                                                            currentItems.filter(
+                                                                (currentItem) =>
+                                                                    Number(currentItem.projectId) !==
+                                                                    Number(item.projectId)
+                                                            )
+                                                        )
+                                                    }
+                                                >
+                                                    ×
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                    {playlistItems.length === 0 && (
+                                        <p>
+                                            No projects selected. Go back to choose projects, or save to clear this playlist.
+                                        </p>
+                                    )}
+                                </div>
 
                                 <div className="dm-loop-note">
                                     <strong>How it plays:</strong> Project 1 plays all slides
@@ -863,13 +933,31 @@ function DisplayManager() {
                         )}
 
                         <div className="dm-modal-footer">
-                            <button className="dm-cancel-btn" onClick={closePlaylistManager}>
-                                Cancel
-                            </button>
-
-                            <button className="dm-save-btn" onClick={savePlaylist}>
-                                Save Playlist
-                            </button>
+                            {playlistStep === 1 ? (
+                                <>
+                                    <button className="dm-cancel-btn" onClick={closePlaylistManager}>
+                                        Cancel
+                                    </button>
+                                    <button
+                                        className="dm-save-btn"
+                                        onClick={() => setPlaylistStep(2)}
+                                    >
+                                        Set Playlist Order
+                                    </button>
+                                </>
+                            ) : (
+                                <>
+                                    <button
+                                        className="dm-cancel-btn"
+                                        onClick={() => setPlaylistStep(1)}
+                                    >
+                                        Back
+                                    </button>
+                                    <button className="dm-save-btn" onClick={savePlaylist}>
+                                        Save Playlist
+                                    </button>
+                                </>
+                            )}
                         </div>
                     </div>
                 </div>

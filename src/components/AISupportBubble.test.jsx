@@ -200,7 +200,7 @@ describe("AI support template creation", () => {
     expect(input).toHaveValue("Create a template");
   });
 
-  it("creates a weekly schedule from the guided form and leaves optional notes blank", async () => {
+  it("collects missing schedule details in chat and creates a weekly schedule", async () => {
     localStorage.setItem("user", JSON.stringify({ role: "admin" }));
     global.fetch = jest.fn((url, options = {}) => {
       if (url.endsWith("/api/admin/scheduler/monitors")) {
@@ -239,25 +239,37 @@ describe("AI support template creation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open AI support chat" }));
     fireEvent.click(screen.getByRole("button", { name: "Make a schedule" }));
 
-    fireEvent.change(await screen.findByLabelText("Display"), {
-      target: { value: "11" },
-    });
-    fireEvent.change(screen.getByLabelText("Project"), {
-      target: { value: "7" },
-    });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Repeat weekly" }));
-    fireEvent.change(screen.getByLabelText("First occurrence date"), {
-      target: { value: "2030-01-07" },
-    });
-    fireEvent.change(screen.getByLabelText("Starts"), {
-      target: { value: "09:00" },
-    });
-    fireEvent.change(screen.getByLabelText("Ends"), {
-      target: { value: "10:00" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Mon" }));
-    fireEvent.click(screen.getByRole("button", { name: "Wed" }));
-    fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
+    const reply = (value) => {
+      const input = screen.getByRole("textbox", { name: "Support message" });
+      fireEvent.change(input, { target: { value } });
+      fireEvent.submit(input.closest("form"));
+    };
+
+    expect(await screen.findByText(/Which display should run the schedule/)).toBeInTheDocument();
+    expect(document.querySelector(".ai-support-schedule-form")).not.toBeInTheDocument();
+
+    reply("Conference Display");
+    expect(await screen.findByText(/I couldn't match that display/)).toBeInTheDocument();
+    expect(
+      global.fetch.mock.calls.some(
+        ([url, options]) =>
+          url.endsWith("/api/admin/schedules") && options?.method === "POST"
+      )
+    ).toBe(false);
+
+    reply("Lobby Display");
+    expect(await screen.findByText(/Which published project should play/)).toBeInTheDocument();
+    reply("Water Conservation");
+    expect(await screen.findByText(/run once or repeat weekly/)).toBeInTheDocument();
+    reply("weekly");
+    expect(await screen.findByText(/first date this weekly schedule should run/)).toBeInTheDocument();
+    reply("07/01/2030");
+    expect(await screen.findByText(/What time should the schedule start/)).toBeInTheDocument();
+    reply("09:00");
+    expect(await screen.findByText(/What time should the schedule end/)).toBeInTheDocument();
+    reply("10:00");
+    expect(await screen.findByText(/Which days should it repeat/)).toBeInTheDocument();
+    reply("Mon and Wed");
 
     expect(
       await screen.findByText("Schedule created for Lobby Display using Water Conservation.")
@@ -277,6 +289,78 @@ describe("AI support template creation", () => {
         endTime: "10:00",
         repeatDays: ["monday", "wednesday"],
         notes: "",
+      })
+    );
+  });
+
+  it("creates a one-time schedule from local chat date and time answers", async () => {
+    localStorage.setItem("user", JSON.stringify({ role: "admin" }));
+    global.fetch = jest.fn((url) => {
+      if (url.endsWith("/api/admin/scheduler/monitors")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            monitors: [
+              {
+                monitor_id: 11,
+                monitor_name: "Lobby Display",
+                monitor_category: "environmental",
+              },
+            ],
+          }),
+        });
+      }
+      if (url.endsWith("/api/projects")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => [
+            {
+              project_id: 7,
+              name: "Water Conservation",
+              category: "environmental",
+            },
+          ],
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ success: true, message: "Schedule created." }),
+      });
+    });
+
+    render(<AISupportBubble />);
+    fireEvent.click(screen.getByRole("button", { name: "Open AI support chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Make a schedule" }));
+    const reply = (value) => {
+      const input = screen.getByRole("textbox", { name: "Support message" });
+      fireEvent.change(input, { target: { value } });
+      fireEvent.submit(input.closest("form"));
+    };
+
+    await screen.findByText(/Which display should run the schedule/);
+    reply("11");
+    await screen.findByText(/Which published project should play/);
+    reply("7");
+    await screen.findByText(/run once or repeat weekly/);
+    reply("once");
+    await screen.findByText(/When should it start/);
+    reply("12 dec 2030 at 10 am");
+    await screen.findByText(/When should it end/);
+    reply("12 December 2030 at 11 am");
+
+    expect(
+      await screen.findByText("Schedule created for Lobby Display using Water Conservation.")
+    ).toBeInTheDocument();
+    const createCall = global.fetch.mock.calls.find(
+      ([url, options]) =>
+        url.endsWith("/api/admin/schedules") && options.method === "POST"
+    );
+    expect(JSON.parse(createCall[1].body)).toEqual(
+      expect.objectContaining({
+        monitorId: 11,
+        projectId: 7,
+        startAt: new Date("2030-12-12T10:00").toISOString(),
+        endAt: new Date("2030-12-12T11:00").toISOString(),
       })
     );
   });
