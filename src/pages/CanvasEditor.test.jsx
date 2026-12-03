@@ -22,7 +22,9 @@ jest.mock("../components/editor/ImageSettingsModal", () => () => null);
 jest.mock("../components/editor/VideoUploadModal", () => () => null);
 jest.mock("../components/editor/BackgroundModal", () => () => null);
 jest.mock("../components/editor/TransitionModal", () => () => null);
-jest.mock("../components/CanvasPreview", () => () => null);
+jest.mock("../components/CanvasPagePreviewModal", () => () => (
+  <div className="preview-modal" />
+));
 jest.mock("../components/editor/CollaboratorsModal", () => () => null);
 
 function renderNewCanvas(category = "environmental") {
