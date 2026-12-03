@@ -10,6 +10,87 @@ function isUpcomingSchedulesRequest(message) {
   );
 }
 
+function isScheduleCancellationRequest(message) {
+  return (
+    typeof message === "string" &&
+    /\b(?:schedule|schedules|scheduled)\b/i.test(message) &&
+    /\b(?:cancel|stop|end)\b/i.test(message)
+  );
+}
+
+function isScheduleEditRequest(message) {
+  return (
+    typeof message === "string" &&
+    /\b(?:schedule|schedules|scheduled)\b/i.test(message) &&
+    /\b(?:edit(?:ing)?|change(?:s|d)?|update|modify|reschedule|move)\b/i.test(
+      message
+    )
+  );
+}
+
+function findRequestedScheduleDisplay(message, displays) {
+  const normalizedMessage = String(message || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  const namedMatches = displays
+    .filter((display) => {
+      const normalizedName = String(display.monitor_name || "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "");
+      return normalizedName && normalizedMessage.includes(normalizedName);
+    })
+    .map((display) => ({
+      display,
+      nameLength: String(display.monitor_name || "")
+        .replace(/[^a-z0-9]/gi, "").length,
+    }));
+  const longestMatchLength = Math.max(
+    0,
+    ...namedMatches.map((match) => match.nameLength)
+  );
+  const longestMatches = namedMatches.filter(
+    (match) => match.nameLength === longestMatchLength
+  );
+  const hasDisplayChangeIntent =
+    /\b(?:change|switch|move|set|use|assign|put)\b[\s\S]{0,60}\b(?:display|monitor|screen)\b[\s\S]{0,40}\b(?:to|as|onto)\b/i.test(
+      message
+    );
+  const isExactDisplayReply = longestMatches.some(
+    (match) =>
+      normalizedMessage ===
+      String(match.display.monitor_name || "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "")
+  );
+  const requested =
+    hasDisplayChangeIntent ||
+    (longestMatches.length > 0 &&
+      /\b(?:change|switch|move|set|use|assign|put)\b/i.test(message)) ||
+    isExactDisplayReply;
+
+  if (!requested) return { requested: false, display: null, matches: [] };
+  if (longestMatches.length === 1) {
+    return {
+      requested: true,
+      display: longestMatches[0].display,
+      matches: [longestMatches[0].display],
+    };
+  }
+  return {
+    requested: true,
+    display: null,
+    matches: longestMatches.map((match) => match.display),
+  };
+}
+
+function isCancellableSchedule(schedule) {
+  return (
+    schedule.status === "scheduled" ||
+    (schedule.status === "active" &&
+      (parseRepeatDays(schedule.repeat_days) || []).length > 0)
+  );
+}
+
 async function loadUpcomingSchedules(db) {
   const [rows] = await db.query(`
     SELECT
@@ -58,6 +139,8 @@ function formatUpcomingSchedules(rows, viewerTimeZone) {
       project: row.project_name,
       display: row.monitor_name,
       status: row.status,
+      startAt: row.start_at_iso,
+      endAt: row.end_at_iso,
       start: formatScheduleDateTime(row.start_at_iso, timeZone),
       end: formatScheduleDateTime(row.end_at_iso, timeZone),
       timeZone,
@@ -92,6 +175,10 @@ function formatUpcomingSchedules(rows, viewerTimeZone) {
 
 module.exports = {
   formatUpcomingSchedules,
+  findRequestedScheduleDisplay,
+  isCancellableSchedule,
+  isScheduleCancellationRequest,
+  isScheduleEditRequest,
   isUpcomingSchedulesRequest,
   loadUpcomingSchedules,
 };

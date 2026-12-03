@@ -13,7 +13,7 @@ jest.mock(
   { virtual: true }
 );
 
-describe("AI support template creation", () => {
+describe("AI support chat", () => {
   beforeEach(() => {
     Element.prototype.scrollIntoView = jest.fn();
     mockNavigate.mockClear();
@@ -170,6 +170,404 @@ describe("AI support template creation", () => {
       await screen.findByText("Template creation cancelled. Nothing was saved.")
     ).toBeInTheDocument();
     expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("requires schedule selection and confirmation before cancelling", async () => {
+    localStorage.setItem("user", JSON.stringify({ role: "admin" }));
+    global.fetch = jest.fn((url) => {
+      if (url.endsWith("/ai-support/chat")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            message:
+              "Which schedule do you want to cancel? Reply with its list number or schedule ID.",
+            tool: {
+              name: "schedule_cancellation_options",
+              label: "Schedule cancellation",
+            },
+            data: {
+              schedules: [
+                {
+                  scheduleId: 7,
+                  project: "Water Conservation",
+                  display: "Lobby Display",
+                  start: "29 Nov 2026, 10:00 am",
+                  end: "29 Nov 2026, 12:00 pm",
+                  status: "scheduled",
+                  timeZone: "Asia/Singapore",
+                  repeatDays: [],
+                },
+                {
+                  scheduleId: 8,
+                  project: "Community Garden",
+                  display: "Atrium Display",
+                  start: "30 Nov 2026, 10:00 am",
+                  end: "30 Nov 2026, 12:00 pm",
+                  status: "scheduled",
+                  timeZone: "Asia/Singapore",
+                  repeatDays: [],
+                },
+              ],
+            },
+          }),
+        });
+      }
+
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          success: true,
+          message: "Schedule cancelled.",
+        }),
+      });
+    });
+
+    render(<AISupportBubble />);
+    fireEvent.click(screen.getByRole("button", { name: "Open AI support chat" }));
+
+    const input = screen.getByRole("textbox", { name: "Support message" });
+    fireEvent.change(input, { target: { value: "Cancel a schedule" } });
+    fireEvent.submit(input.closest("form"));
+
+    expect(
+      await screen.findByText(/Which schedule do you want to cancel\?/i)
+    ).toBeInTheDocument();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(input, { target: { value: "3" } });
+    fireEvent.submit(input.closest("form"));
+    expect(
+      await screen.findByText(/I couldn't match that schedule/i)
+    ).toBeInTheDocument();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(input, { target: { value: "2" } });
+    fireEvent.submit(input.closest("form"));
+    expect(
+      await screen.findByText(/You selected schedule ID 8: Community Garden/i)
+    ).toBeInTheDocument();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and cancel" }));
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        "http://localhost:5000/api/admin/schedules/8/cancel",
+        expect.objectContaining({
+          method: "POST",
+          credentials: "include",
+        })
+      );
+    });
+    expect(await screen.findByText("Schedule cancelled.")).toBeInTheDocument();
+  });
+
+  it("collects multiple valid changes before asking for confirmation", async () => {
+    localStorage.setItem("user", JSON.stringify({ role: "admin" }));
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const originalStartAt = "2026-12-12T02:00:00.000Z";
+    const originalEndAt = "2026-12-12T04:00:00.000Z";
+    const scheduleDateTime = (value) =>
+      new Intl.DateTimeFormat("en-SG", {
+        timeZone,
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(new Date(value));
+    const localDate = Object.fromEntries(
+      new Intl.DateTimeFormat("en", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      })
+        .formatToParts(new Date(originalStartAt))
+        .filter((part) => ["year", "month", "day"].includes(part.type))
+        .map((part) => [part.type, Number(part.value)])
+    );
+    const expectedStartAt = new Date(
+      localDate.year,
+      localDate.month - 1,
+      localDate.day,
+      13,
+      30
+    ).toISOString();
+    const expectedEndAt = new Date(
+      new Date(expectedStartAt).getTime() + 2 * 60 * 60 * 1000
+    ).toISOString();
+    const todayDate = Object.fromEntries(
+      new Intl.DateTimeFormat("en", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      })
+        .formatToParts(new Date())
+        .filter((part) => ["year", "month", "day"].includes(part.type))
+        .map((part) => [part.type, part.value])
+    );
+    let targetYear = Number(todayDate.year);
+    if (`${targetYear}-12-14` < `${todayDate.year}-${todayDate.month}-${todayDate.day}`) {
+      targetYear += 1;
+    }
+    const requestedStartDate = `${targetYear}-12-14`;
+    const proposedPayload = {
+      scheduleType: "once",
+      monitorId: 11,
+      projectId: 9,
+      notes: "",
+      startAt: expectedStartAt,
+      endAt: expectedEndAt,
+    };
+    let proposalCount = 0;
+    global.fetch = jest.fn((url, options = {}) => {
+      if (url.endsWith("/ai-support/chat")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            message:
+              "Which upcoming schedule do you want to edit? Reply with its list number.",
+            tool: {
+              name: "schedule_edit_options",
+              label: "Schedule editing",
+            },
+            data: {
+              schedules: [
+                {
+                  scheduleId: 7,
+                  project: "Water Conservation",
+                  display: "Lobby Display",
+                  startAt: originalStartAt,
+                  endAt: originalEndAt,
+                  start: scheduleDateTime(originalStartAt),
+                  end: scheduleDateTime(originalEndAt),
+                  status: "scheduled",
+                  timeZone,
+                  repeatDays: [],
+                },
+              ],
+            },
+          }),
+        });
+      }
+      if (url.endsWith("/propose-edit")) {
+        proposalCount += 1;
+        if (proposalCount === 3) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              success: true,
+              clarification: "I will use the next upcoming 14 December.",
+              payload: {
+                scheduleType: "once",
+                monitorId: 11,
+                projectId: 9,
+                notes: "",
+                startAt: originalStartAt,
+                endAt: originalEndAt,
+                timeZone,
+              },
+            }),
+          });
+        }
+        if (proposalCount === 4) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              success: true,
+              clarification: "I matched the requested display.",
+              payload: {
+                scheduleType: "once",
+                monitorId: 11,
+                projectId: 9,
+                notes: "",
+                startAt: originalStartAt,
+                endAt: originalEndAt,
+                timeZone,
+              },
+              appliedChanges: { monitorId: 14 },
+            }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            payload: {
+              ...proposedPayload,
+              projectId: proposalCount > 1 ? 12 : proposedPayload.projectId,
+              startAt: originalStartAt,
+              endAt: originalEndAt,
+            },
+          }),
+        });
+      }
+      if (url.endsWith("/preview")) {
+        const requestPayload = JSON.parse(options.body);
+        delete requestPayload.timeZone;
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            payload: requestPayload,
+            summary:
+              `Display: Lobby Display\nProject ID ${requestPayload.projectId}\nRuns: ${scheduleDateTime(requestPayload.startAt)} to ${scheduleDateTime(requestPayload.endAt)} (${timeZone})`,
+          }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          success: true,
+          message: "Schedule updated successfully.",
+        }),
+      });
+    });
+
+    render(<AISupportBubble />);
+    fireEvent.click(screen.getByRole("button", { name: "Open AI support chat" }));
+
+    const input = screen.getByRole("textbox", { name: "Support message" });
+    fireEvent.change(input, { target: { value: "Edit an upcoming schedule" } });
+    fireEvent.submit(input.closest("form"));
+    expect(
+      await screen.findByText(/Which upcoming schedule do you want to edit\?/i)
+    ).toBeInTheDocument();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(input, { target: { value: "1" } });
+    fireEvent.submit(input.closest("form"));
+    expect(
+      await screen.findByText(/What would you like to change in schedule ID 7/i)
+    ).toBeInTheDocument();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(input, {
+      target: { value: "Change the start time to 1:30 pm." },
+    });
+    fireEvent.submit(input.closest("form"));
+    expect(
+      await screen.findByText(/Would you like to add another change/i)
+    ).toBeInTheDocument();
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+    expect(
+      screen.queryByRole("button", { name: "Confirm and save" })
+    ).not.toBeInTheDocument();
+    expect(global.fetch.mock.calls[2][0]).toBe(
+      "http://localhost:5000/api/admin/schedules/7/preview"
+    );
+    const previewPayload = JSON.parse(global.fetch.mock.calls[2][1].body);
+    expect(previewPayload.startAt).toBe(expectedStartAt);
+    expect(previewPayload.endAt).toBe(expectedEndAt);
+
+    fireEvent.change(input, {
+      target: { value: "Also change the project to Community Garden." },
+    });
+    fireEvent.submit(input.closest("form"));
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(5));
+    const secondProposal = JSON.parse(global.fetch.mock.calls[3][1].body);
+    expect(secondProposal.changeRequest).toContain(
+      "Change the start time to 1:30 pm."
+    );
+    expect(secondProposal.changeRequest).toContain(
+      "Also change the project to Community Garden."
+    );
+    await waitFor(() => {
+      expect(
+        screen.getAllByText(/Would you like to add another change/i)
+      ).toHaveLength(2);
+    });
+    expect(
+      screen.queryByRole("button", { name: "Confirm and save" })
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(input, {
+      target: { value: "Change the start date to 14 Dec." },
+    });
+    fireEvent.submit(input.closest("form"));
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(7));
+    const datePreviewPayload = JSON.parse(
+      global.fetch.mock.calls[6][1].body
+    );
+    const datePreviewParts = Object.fromEntries(
+      new Intl.DateTimeFormat("en", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      })
+        .formatToParts(new Date(datePreviewPayload.startAt))
+        .filter((part) =>
+          ["year", "month", "day", "hour", "minute"].includes(part.type)
+        )
+        .map((part) => [part.type, part.value])
+    );
+    expect(
+      `${datePreviewParts.year}-${datePreviewParts.month}-${datePreviewParts.day}`
+    ).toBe(requestedStartDate);
+    expect(datePreviewParts.hour).toBe("13");
+    expect(datePreviewParts.minute).toBe("30");
+    expect(
+      new Date(datePreviewPayload.endAt).getTime() -
+        new Date(datePreviewPayload.startAt).getTime()
+    ).toBe(2 * 60 * 60 * 1000);
+    await waitFor(() => {
+      expect(
+        screen.getAllByText(/Would you like to add another change/i)
+      ).toHaveLength(3);
+    });
+    expect(
+      screen.queryByRole("button", { name: "Confirm and save" })
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(input, {
+      target: {
+        value: "Change the display to Environmental Monitor 4.",
+      },
+    });
+    fireEvent.submit(input.closest("form"));
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(9));
+    const displayPreviewPayload = JSON.parse(
+      global.fetch.mock.calls[8][1].body
+    );
+    expect(displayPreviewPayload.monitorId).toBe(14);
+    await waitFor(() => {
+      expect(
+        screen.getAllByText(/Would you like to add another change/i)
+      ).toHaveLength(4);
+    });
+    expect(
+      screen.queryByRole("button", { name: "Confirm and save" })
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "No" } });
+    fireEvent.submit(input.closest("form"));
+    expect(
+      await screen.findByText(/Here is the validated schedule update/i)
+    ).toBeInTheDocument();
+    expect(global.fetch).toHaveBeenCalledTimes(9);
+
+    const expectedUpdatePayload = JSON.parse(
+      global.fetch.mock.calls[8][1].body
+    );
+    delete expectedUpdatePayload.timeZone;
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and save" }));
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        "http://localhost:5000/api/admin/schedules/7",
+        expect.objectContaining({
+          method: "PUT",
+          credentials: "include",
+          body: JSON.stringify(expectedUpdatePayload),
+        })
+      );
+    });
+    expect(
+      await screen.findByText("Schedule updated successfully.")
+    ).toBeInTheDocument();
   });
 
   it("shows display status as an admin-only tool", () => {
@@ -428,7 +826,7 @@ describe("AI support template creation", () => {
     expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
   });
 
-  it("offers upcoming schedules to producers and sends the request to AI Support", async () => {
+  it("allows producers to ask about upcoming schedules in chat", async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -443,8 +841,15 @@ describe("AI support template creation", () => {
     localStorage.setItem("user", JSON.stringify({ role: "producer" }));
     render(<AISupportBubble />);
     fireEvent.click(screen.getByRole("button", { name: "Open AI support chat" }));
-    fireEvent.click(screen.getByRole("button", { name: "Upcoming schedules" }));
-    fireEvent.submit(screen.getByRole("textbox", { name: "Support message" }).closest("form"));
+    expect(
+      screen.queryByRole("button", { name: "Upcoming schedules" })
+    ).not.toBeInTheDocument();
+
+    const input = screen.getByRole("textbox", { name: "Support message" });
+    fireEvent.change(input, {
+      target: { value: "Show me all upcoming content schedules." },
+    });
+    fireEvent.submit(input.closest("form"));
 
     expect(await screen.findByText(/Water Conservation/)).toBeInTheDocument();
     expect(

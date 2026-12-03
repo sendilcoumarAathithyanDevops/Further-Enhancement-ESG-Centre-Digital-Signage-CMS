@@ -64,6 +64,33 @@ function findScheduleOption(options, value, idField, nameField) {
   return matches.length === 1 ? matches[0] : null;
 }
 
+function findScheduleFromList(schedules, value) {
+  const reply = value.trim();
+  const listNumber = /^\d+$/.test(reply) ? Number(reply) : null;
+  const scheduleId = /^(?:id\s*|#)(\d+)$/i.exec(reply)?.[1];
+  if (listNumber && listNumber <= schedules.length) {
+    return [schedules[listNumber - 1]];
+  }
+  if (scheduleId) {
+    return schedules.filter(
+      (schedule) => String(schedule.scheduleId) === scheduleId
+    );
+  }
+
+  const normalizedReply = normalizeScheduleChoice(reply);
+  if (!normalizedReply) return [];
+  return schedules.filter((schedule) =>
+    [schedule.project, schedule.display].some((item) => {
+      const normalizedItem = normalizeScheduleChoice(item);
+      return (
+        normalizedItem &&
+        (normalizedItem.includes(normalizedReply) ||
+          normalizedReply.includes(normalizedItem))
+      );
+    })
+  );
+}
+
 function extractScheduleDate(value) {
   const datePattern =
     /\b(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{4}|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4})\b/i;
@@ -186,7 +213,285 @@ function parseScheduleDate(value) {
 }
 
 function parseScheduleTime(value) {
-  return /^([01]\d|2[0-3]):[0-5]\d$/.test(value.trim()) ? value.trim() : null;
+  return typeof value === "string" &&
+    /^([01]\d|2[0-3]):[0-5]\d$/.test(value.trim())
+    ? value.trim()
+    : null;
+}
+
+function parseRequestedScheduleTimes(value) {
+  const pattern =
+    /\b(\d{1,2})(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?)\b|\b([01]?\d|2[0-3]):([0-5]\d)\b/gi;
+  return Array.from(value.matchAll(pattern), (match) => {
+    let hour;
+    let minute;
+    if (match[1]) {
+      const hourInput = Number(match[1]);
+      if (hourInput < 1 || hourInput > 12) return null;
+      const meridiem = match[3].replace(/\./g, "").toLowerCase();
+      hour = (hourInput % 12) + (meridiem === "pm" ? 12 : 0);
+      minute = Number(match[2] || 0);
+    } else {
+      hour = Number(match[4]);
+      minute = Number(match[5]);
+    }
+    return {
+      minutes: hour * 60 + minute,
+      formatted: `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`,
+    };
+  }).filter(Boolean);
+}
+
+function formatScheduleMinutes(minutes) {
+  if (minutes < 0 || minutes >= 24 * 60) return null;
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+function scheduleLocalDateTimeToIso(date, time, timeZone) {
+  const [year, month, day] = date.split("-").map(Number);
+  const [hour, minute] = time.split(":").map(Number);
+  const desiredTimestamp = Date.UTC(year, month - 1, day, hour, minute);
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  let timestamp = desiredTimestamp;
+
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const parts = Object.fromEntries(
+      formatter
+        .formatToParts(new Date(timestamp))
+        .filter((part) =>
+          ["year", "month", "day", "hour", "minute"].includes(part.type)
+        )
+        .map((part) => [part.type, Number(part.value)])
+    );
+    const observedTimestamp = Date.UTC(
+      parts.year,
+      parts.month - 1,
+      parts.day,
+      parts.hour,
+      parts.minute
+    );
+    const adjustment = desiredTimestamp - observedTimestamp;
+    if (adjustment === 0) return new Date(timestamp).toISOString();
+    timestamp += adjustment;
+  }
+  return null;
+}
+
+function scheduleDateInTimeZone(value, timeZone) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    })
+      .formatToParts(new Date(value))
+      .filter((part) => ["year", "month", "day"].includes(part.type))
+      .map((part) => [part.type, part.value])
+  );
+  return parts.year && parts.month && parts.day
+    ? `${parts.year}-${parts.month}-${parts.day}`
+    : null;
+}
+
+function parseRequestedScheduleDate(value, timeZone) {
+  const explicitDate = extractScheduleDate(value);
+  if (explicitDate) return explicitDate.date;
+
+  const months =
+    "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+  const dayMonth = new RegExp(
+    `\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${months})\\b`,
+    "i"
+  ).exec(value);
+  const monthDay = new RegExp(
+    `\\b(${months})\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b`,
+    "i"
+  ).exec(value);
+  if (!dayMonth && !monthDay) return null;
+
+  const monthName = (dayMonth ? dayMonth[2] : monthDay[1]).toLowerCase();
+  const month = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+  ].findIndex((name) => name.startsWith(monthName)) + 1;
+  const day = Number(dayMonth ? dayMonth[1] : monthDay[2]);
+  const today = scheduleDateInTimeZone(new Date(), timeZone);
+  if (!today) return null;
+
+  let year = Number(today.slice(0, 4));
+  let date = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const parsedDate = new Date(`${date}T00:00:00Z`);
+  if (
+    parsedDate.getUTCFullYear() !== year ||
+    parsedDate.getUTCMonth() + 1 !== month ||
+    parsedDate.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  if (date < today) {
+    year += 1;
+    date = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+  return date;
+}
+
+function applyExplicitScheduleDate(changeRequest, schedule, payload) {
+  if (!/\b(?:start(?:ing)?\s+date|date)\b/i.test(changeRequest)) {
+    return { payload, applied: false };
+  }
+  const timeZone =
+    schedule.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const startDate = parseRequestedScheduleDate(changeRequest, timeZone);
+  if (!startDate) return { payload, applied: false };
+
+  if (payload.scheduleType === "weekly") {
+    return {
+      payload: { ...payload, startDate },
+      applied: true,
+    };
+  }
+
+  const startParts = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(payload.startAt));
+  const startTimeParts = Object.fromEntries(
+    startParts
+      .filter((part) => ["hour", "minute"].includes(part.type))
+      .map((part) => [part.type, part.value])
+  );
+  if (!startTimeParts.hour || !startTimeParts.minute) {
+    return {
+      error: "I couldn't read the schedule's current start time. Please try again.",
+    };
+  }
+  const startTime = `${startTimeParts.hour}:${startTimeParts.minute}`;
+  const startAt = scheduleLocalDateTimeToIso(startDate, startTime, timeZone);
+  const duration =
+    new Date(payload.endAt).getTime() - new Date(payload.startAt).getTime();
+  if (!startAt || !Number.isFinite(duration) || duration <= 0) {
+    return {
+      error: "I couldn't apply that date while preserving the schedule duration.",
+    };
+  }
+  return {
+    payload: {
+      ...payload,
+      startAt,
+      endAt: new Date(new Date(startAt).getTime() + duration).toISOString(),
+    },
+    applied: true,
+  };
+}
+
+function applyExplicitScheduleTimes(changeRequest, schedule, payload) {
+  const times = parseRequestedScheduleTimes(changeRequest);
+  if (times.length === 0) return { payload, applied: false };
+
+  const changesStart = /\b(?:start|starting|begin|beginning)\b/i.test(
+    changeRequest
+  );
+  const changesEnd = /\b(?:end|ending|finish|finishing)\b/i.test(
+    changeRequest
+  );
+  let startTime = null;
+  let endTime = null;
+  if (times.length > 1 && changesStart && !changesEnd) {
+    startTime = times[times.length - 1].formatted;
+  } else if (times.length > 1 && changesEnd && !changesStart) {
+    endTime = times[times.length - 1].formatted;
+  } else if (times.length > 1) {
+    startTime = times[0].formatted;
+    endTime = times[times.length - 1].formatted;
+  } else if (changesEnd && !changesStart) {
+    endTime = times[0].formatted;
+  } else {
+    startTime = times[0].formatted;
+  }
+
+  if (payload.scheduleType === "weekly") {
+    const updatedPayload = { ...payload };
+    const existingStartMinutes = parseScheduleTime(payload.startTime)
+      ?.split(":")
+      .reduce((hours, minutes) => Number(hours) * 60 + Number(minutes));
+    const existingEndMinutes = parseScheduleTime(payload.endTime)
+      ?.split(":")
+      .reduce((hours, minutes) => Number(hours) * 60 + Number(minutes));
+    if (startTime) {
+      updatedPayload.startTime = startTime;
+      if (!endTime && existingStartMinutes !== undefined && existingEndMinutes !== undefined) {
+        updatedPayload.endTime =
+          formatScheduleMinutes(
+            existingEndMinutes +
+              (times.find((time) => time.formatted === startTime).minutes -
+                existingStartMinutes)
+          ) || payload.endTime;
+      }
+    }
+    if (endTime) updatedPayload.endTime = endTime;
+    return { payload: updatedPayload, applied: true };
+  }
+
+  const scheduleDuration =
+    new Date(schedule.endAt).getTime() - new Date(schedule.startAt).getTime();
+  const parseAtLocalTime = (dateTimeValue, time) => {
+    const timeZone =
+      schedule.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const date = scheduleDateInTimeZone(dateTimeValue, timeZone);
+    return date
+    ? scheduleLocalDateTimeToIso(date, time, timeZone)
+    : null;
+  };
+  const updatedPayload = { ...payload };
+  if (startTime) {
+    const startAt = parseAtLocalTime(payload.startAt, startTime);
+    if (!startAt) {
+      return {
+        error: "I couldn't apply that time to the schedule date. Please include the date and time you want.",
+      };
+    }
+    updatedPayload.startAt = startAt;
+    if (
+      !endTime &&
+      Number.isFinite(scheduleDuration) &&
+      scheduleDuration > 0
+    ) {
+      updatedPayload.endAt = new Date(
+        new Date(startAt).getTime() + scheduleDuration
+      ).toISOString();
+    }
+  }
+  if (endTime) {
+    const endAt = parseAtLocalTime(payload.endAt, endTime);
+    if (!endAt) {
+      return {
+        error: "I couldn't apply that time to the schedule date. Please include the date and time you want.",
+      };
+    }
+    updatedPayload.endAt = endAt;
+  }
+  return { payload: updatedPayload, applied: true };
 }
 
 function parseScheduleWeekdays(value) {
@@ -238,6 +543,11 @@ export default function AISupportBubble() {
   const [scheduleStep, setScheduleStep] = useState(null);
   const [scheduleLoading, setScheduleLoading] = useState(false);
   const [scheduleSaving, setScheduleSaving] = useState(false);
+  const [scheduleCancellation, setScheduleCancellation] = useState(null);
+  const [scheduleCancellationSaving, setScheduleCancellationSaving] =
+    useState(false);
+  const [scheduleEdit, setScheduleEdit] = useState(null);
+  const [scheduleEditSaving, setScheduleEditSaving] = useState(false);
   const [scheduleOptions, setScheduleOptions] = useState({
     monitors: [],
     projects: [],
@@ -259,7 +569,11 @@ export default function AISupportBubble() {
     loading ||
     scheduleLoading ||
     scheduleSaving ||
+    scheduleCancellationSaving ||
+    scheduleEditSaving ||
     scheduleFlow ||
+    Boolean(scheduleCancellation) ||
+    Boolean(scheduleEdit) ||
     Boolean(templateFlow) ||
     Boolean(pendingTemplateUse);
 
@@ -629,10 +943,394 @@ export default function AISupportBubble() {
     ]);
   };
 
+  const handleScheduleCancellationReply = (text) => {
+    const reply = text.trim();
+
+    if (/^(?:cancel|stop|no|never mind)[.!]?$/i.test(reply)) {
+      setScheduleCancellation(null);
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: "Schedule cancellation cancelled. Nothing was changed.",
+        },
+      ]);
+      return;
+    }
+
+    const schedules = scheduleCancellation?.schedules || [];
+    const matches = findScheduleFromList(schedules, reply);
+
+    if (matches.length !== 1) {
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content:
+            matches.length > 1
+              ? "That matches more than one schedule. Reply with its list number or # followed by its schedule ID."
+              : "I couldn't match that schedule. Reply with one of the list numbers or # followed by a schedule ID shown above.",
+        },
+      ]);
+      return;
+    }
+
+    const schedule = matches[0];
+    const recurrence = schedule.repeatDays?.length
+      ? `; weekly on ${schedule.repeatDays.join(", ")}`
+      : "";
+    setScheduleCancellation({ step: "confirm", schedule });
+    setMessages((current) => [
+      ...current,
+      {
+        role: "assistant",
+        content: `You selected schedule ID ${schedule.scheduleId}: ${schedule.project} on ${schedule.display}, ${schedule.start} to ${schedule.end} (${schedule.status}${recurrence}; ${schedule.timeZone}). Is this the schedule you want to cancel?`,
+        confirmation: "cancel-schedule",
+      },
+    ]);
+  };
+
+  const cancelScheduleCancellation = () => {
+    if (scheduleCancellationSaving) return;
+    setScheduleCancellation(null);
+    setMessages((current) => [
+      ...current,
+      {
+        role: "assistant",
+        content: "Schedule cancellation cancelled. Nothing was changed.",
+      },
+    ]);
+  };
+
+  const handleScheduleEditReply = (text) => {
+    const reply = text.trim();
+    if (/^(?:cancel|stop|never mind)[.!]?$/i.test(reply)) {
+      setScheduleEdit(null);
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: "Schedule editing cancelled. No changes were made.",
+        },
+      ]);
+      return;
+    }
+
+    const schedules = scheduleEdit?.schedules || [];
+    const matches = findScheduleFromList(schedules, reply);
+    if (matches.length !== 1) {
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content:
+            matches.length > 1
+              ? "That matches more than one schedule. Reply with its list number or # followed by its schedule ID."
+              : "I couldn't match that schedule. Reply with one of the list numbers or # followed by a schedule ID shown above.",
+        },
+      ]);
+      return;
+    }
+
+    const schedule = matches[0];
+    setScheduleEdit({
+      step: "request",
+      schedule,
+      changeRequest: "",
+    });
+    setMessages((current) => [
+      ...current,
+      {
+        role: "assistant",
+        content: `What would you like to change in schedule ID ${schedule.scheduleId} (${schedule.project} on ${schedule.display})? Describe the change to its display, project, date/time, repeat pattern, or notes.`,
+      },
+    ]);
+  };
+
+  const confirmScheduleEditProposal = () => {
+    if (scheduleEdit?.step !== "moreChanges") return;
+    setScheduleEdit({ ...scheduleEdit, step: "confirm" });
+    setMessages((current) => [
+      ...current,
+      {
+        role: "assistant",
+        content: `Here is the validated schedule update:\n${scheduleEdit.summary}\n\nDo you want to save these changes?`,
+        confirmation: "edit-schedule",
+      },
+    ]);
+  };
+
+  const handleAdditionalScheduleEditReply = (text) => {
+    const reply = text.trim();
+    if (/^(?:cancel|stop|never mind)[.!]?$/i.test(reply)) {
+      discardScheduleEdit();
+      return;
+    }
+    if (
+      /^(?:no|no thanks|nope|no more(?: changes)?|no other changes?|that's all|thats all|that's it|thats it|done|nothing else(?: to change)?|nothing more|all good|that's everything)(?:[,. ]+(?:that's all|thats all|that's it|thats it|no more(?: changes)?|no other changes?|nothing else|nothing more|thanks))?[.! ]*$/i.test(
+        reply
+      )
+    ) {
+      confirmScheduleEditProposal();
+      return;
+    }
+    if (/^(?:yes|yes please|yep|yeah|sure|another change)[.! ]*$/i.test(reply)) {
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: "What other change would you like to add?",
+        },
+      ]);
+      return;
+    }
+    proposeScheduleEdit(reply);
+  };
+
+  const proposeScheduleEdit = async (text) => {
+    const reply = text.trim();
+    if (/^(?:cancel|stop|never mind)[.!]?$/i.test(reply)) {
+      setScheduleEdit(null);
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: "Schedule editing cancelled. No changes were made.",
+        },
+      ]);
+      return;
+    }
+
+    const { schedule } = scheduleEdit;
+    const changeRequest = [scheduleEdit.changeRequest, reply]
+      .filter(Boolean)
+      .join("\n");
+    setScheduleEdit({
+      ...scheduleEdit,
+      step: "request",
+      changeRequest,
+    });
+    setScheduleEditSaving(true);
+    try {
+      const proposalResponse = await fetch(
+        `${API_BASE_URL}/ai-support/schedules/${schedule.scheduleId}/propose-edit`,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            changeRequest,
+            timeZone: schedule.timeZone,
+          }),
+        }
+      );
+      const proposalData = await proposalResponse.json();
+      if (!proposalResponse.ok) {
+        throw new Error(
+          proposalData?.message || "Unable to interpret the requested changes."
+        );
+      }
+
+      const candidatePayload = {
+        ...(proposalData.payload || {}),
+        ...(proposalData.clarification ? scheduleEdit.payload || {} : {}),
+        ...(proposalData.appliedChanges || {}),
+      };
+
+      const datedProposal = applyExplicitScheduleDate(
+        changeRequest,
+        schedule,
+        candidatePayload
+      );
+      if (datedProposal.error) {
+        throw new Error(datedProposal.error);
+      }
+      const timedProposal = applyExplicitScheduleTimes(
+        changeRequest,
+        schedule,
+        datedProposal.payload
+      );
+      if (timedProposal.error) {
+        throw new Error(timedProposal.error);
+      }
+
+      if (
+        proposalData.clarification &&
+        !datedProposal.applied &&
+        !timedProposal.applied &&
+        !Object.keys(proposalData.appliedChanges || {}).length
+      ) {
+        setMessages((current) => [
+          ...current,
+          { role: "assistant", content: proposalData.clarification },
+        ]);
+        return;
+      }
+
+      const validationResponse = await fetch(
+        `${API_BASE_URL}/api/admin/schedules/${schedule.scheduleId}/preview`,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            ...timedProposal.payload,
+            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          }),
+        }
+      );
+      const validationData = await validationResponse.json();
+      if (!validationResponse.ok) {
+        throw new Error(
+          validationData?.message ||
+            "Those changes are not valid for this schedule."
+        );
+      }
+
+      setScheduleEdit({
+        step: "moreChanges",
+        schedule,
+        changeRequest,
+        payload: validationData.payload,
+        summary: validationData.summary,
+      });
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: `That change passed schedule validation:\n${validationData.summary}\n\nWould you like to add another change? Tell me what to change, or reply "no" to review and confirm.`,
+        },
+      ]);
+    } catch (error) {
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: `${error.message || "Unable to validate those changes."} Please describe a different or more specific change, or type "cancel".`,
+        },
+      ]);
+    } finally {
+      setScheduleEditSaving(false);
+    }
+  };
+
+  const confirmScheduleEdit = async () => {
+    if (scheduleEditSaving || scheduleEdit?.step !== "confirm") return;
+
+    const { schedule, payload } = scheduleEdit;
+    setScheduleEditSaving(true);
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/admin/schedules/${schedule.scheduleId}`,
+        {
+          method: "PUT",
+          credentials: "include",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(payload),
+        }
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.message || "Unable to update the schedule.");
+      }
+
+      setScheduleEdit(null);
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: data.message || "Schedule updated successfully.",
+          tool: { label: "Confirmed schedule update" },
+        },
+      ]);
+    } catch (error) {
+      setScheduleEdit(null);
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: `${error.message || "Unable to update the schedule."} Check the Content Scheduler for its current state.`,
+        },
+      ]);
+    } finally {
+      setScheduleEditSaving(false);
+    }
+  };
+
+  const discardScheduleEdit = () => {
+    if (scheduleEditSaving) return;
+    setScheduleEdit(null);
+    setMessages((current) => [
+      ...current,
+      {
+        role: "assistant",
+        content: "Schedule edit discarded. No changes were made.",
+      },
+    ]);
+  };
+
+  const confirmScheduleCancellation = async () => {
+    if (
+      scheduleCancellationSaving ||
+      scheduleCancellation?.step !== "confirm"
+    ) {
+      return;
+    }
+
+    const { schedule } = scheduleCancellation;
+    setScheduleCancellationSaving(true);
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/admin/schedules/${schedule.scheduleId}/cancel`,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: { Accept: "application/json" },
+        }
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.message || "Unable to cancel the schedule.");
+      }
+
+      setScheduleCancellation(null);
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: data.message || "Schedule cancelled.",
+          tool: { label: "Confirmed schedule cancellation" },
+        },
+      ]);
+    } catch (error) {
+      setScheduleCancellation(null);
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content:
+            error.message ||
+            "I couldn't confirm whether the schedule was cancelled. Check the Content Scheduler before retrying.",
+        },
+      ]);
+    } finally {
+      setScheduleCancellationSaving(false);
+    }
+  };
+
   const sendMessage = async (event) => {
     event.preventDefault();
     const text = input.trim();
-    if (!text || loading || scheduleSaving) return;
+    if (!text || loading || scheduleSaving || scheduleEditSaving) return;
 
     const nextMessages = [...messages, { role: "user", content: text }];
     setMessages(nextMessages);
@@ -640,6 +1338,26 @@ export default function AISupportBubble() {
 
     if (scheduleFlow) {
       handleScheduleReply(text);
+      return;
+    }
+
+    if (scheduleCancellation?.step === "select") {
+      handleScheduleCancellationReply(text);
+      return;
+    }
+
+    if (scheduleEdit?.step === "select") {
+      handleScheduleEditReply(text);
+      return;
+    }
+
+    if (scheduleEdit?.step === "request") {
+      proposeScheduleEdit(text);
+      return;
+    }
+
+    if (scheduleEdit?.step === "moreChanges") {
+      handleAdditionalScheduleEditReply(text);
       return;
     }
 
@@ -708,11 +1426,31 @@ export default function AISupportBubble() {
       if (!response.ok) {
         throw new Error(data?.message || "Unable to contact the support assistant.");
       }
+      if (data.tool?.name === "schedule_cancellation_options") {
+        setScheduleCancellation(
+          data.data?.schedules?.length
+            ? { step: "select", schedules: data.data.schedules }
+            : null
+        );
+      }
+      if (data.tool?.name === "schedule_edit_options") {
+        setScheduleEdit(
+          data.data?.schedules?.length
+            ? { step: "select", schedules: data.data.schedules }
+            : null
+        );
+      }
       setMessages((current) => [
         ...current,
         { role: "assistant", content: data.message, tool: data.tool },
       ]);
-      setInput(getFollowUpPrompt(text));
+      setInput(
+        ["schedule_cancellation_options", "schedule_edit_options"].includes(
+          data.tool?.name
+        )
+          ? ""
+          : getFollowUpPrompt(text)
+      );
     } catch (error) {
       setMessages((current) => [
         ...current,
@@ -877,13 +1615,6 @@ export default function AISupportBubble() {
             >
               Format content
             </button>
-            <button
-              type="button"
-              onClick={() => setInput("Show me all upcoming content schedules.")}
-              disabled={supportToolsDisabled}
-            >
-              Upcoming schedules
-            </button>
             {getStoredUserRole() === "admin" && (
               <>
                 <button
@@ -996,6 +1727,44 @@ export default function AISupportBubble() {
                     </button>
                   </div>
                 )}
+                {message.confirmation === "cancel-schedule" && (
+                  <div className="ai-support-confirmation">
+                    <button
+                      type="button"
+                      onClick={confirmScheduleCancellation}
+                      disabled={scheduleCancellationSaving}
+                    >
+                      Confirm and cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="ai-support-confirmation-cancel"
+                      onClick={cancelScheduleCancellation}
+                      disabled={scheduleCancellationSaving}
+                    >
+                      Keep schedule
+                    </button>
+                  </div>
+                )}
+                {message.confirmation === "edit-schedule" && (
+                  <div className="ai-support-confirmation">
+                    <button
+                      type="button"
+                      onClick={confirmScheduleEdit}
+                      disabled={scheduleEditSaving}
+                    >
+                      Confirm and save
+                    </button>
+                    <button
+                      type="button"
+                      className="ai-support-confirmation-cancel"
+                      onClick={discardScheduleEdit}
+                      disabled={scheduleEditSaving}
+                    >
+                      Discard changes
+                    </button>
+                  </div>
+                )}
                 {message.template && (
                   <button
                     type="button"
@@ -1025,6 +1794,16 @@ export default function AISupportBubble() {
                 Creating schedule...
               </div>
             )}
+            {scheduleCancellationSaving && (
+              <div className="ai-support-message ai-support-message--assistant ai-support-message--typing">
+                Cancelling schedule...
+              </div>
+            )}
+            {scheduleEditSaving && (
+              <div className="ai-support-message ai-support-message--assistant ai-support-message--typing">
+                Checking schedule changes...
+              </div>
+            )}
             <div ref={messagesEndRef} />
           </div>
 
@@ -1039,6 +1818,14 @@ export default function AISupportBubble() {
                     ? "Describe your template..."
                     : scheduleFlow
                       ? "Answer the schedule question..."
+                      : scheduleCancellation?.step === "select"
+                        ? "Enter the schedule number or #ID..."
+                        : scheduleEdit?.step === "select"
+                          ? "Enter the schedule number or #ID..."
+                          : scheduleEdit?.step === "request"
+                            ? "Describe the changes you want..."
+                            : scheduleEdit?.step === "moreChanges"
+                              ? "Add another change or reply no..."
                       : "Ask for help..."
               }
               aria-label="Support message"
@@ -1047,6 +1834,10 @@ export default function AISupportBubble() {
                 loading ||
                 scheduleLoading ||
                 scheduleSaving ||
+                scheduleCancellationSaving ||
+                scheduleEditSaving ||
+                scheduleCancellation?.step === "confirm" ||
+                scheduleEdit?.step === "confirm" ||
                 templateFlow?.step === "confirm" ||
                 Boolean(pendingTemplateUse)
               }
@@ -1057,6 +1848,10 @@ export default function AISupportBubble() {
                 loading ||
                 scheduleLoading ||
                 scheduleSaving ||
+                scheduleCancellationSaving ||
+                scheduleEditSaving ||
+                scheduleCancellation?.step === "confirm" ||
+                scheduleEdit?.step === "confirm" ||
                 templateFlow?.step === "confirm" ||
                 Boolean(pendingTemplateUse) ||
                 !input.trim()

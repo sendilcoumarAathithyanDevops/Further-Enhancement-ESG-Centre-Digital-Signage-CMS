@@ -1171,6 +1171,15 @@ if (result.affectedRows === 0) {
       }
     }
 
+    if (
+      excludedScheduleId &&
+      new Date(`${startAt.replace(" ", "T")}Z`).getTime() <= Date.now()
+    ) {
+      const error = new Error("The updated schedule must start in the future.");
+      error.statusCode = 400;
+      throw error;
+    }
+
     const [monitorRows] = await connection.query(
       `SELECT monitor_id, monitor_category FROM monitors WHERE monitor_id = ? LIMIT 1`,
       [monitorId]
@@ -1256,6 +1265,105 @@ if (result.affectedRows === 0) {
       repeatEndTime,
     };
   }
+
+  app.post(
+    "/api/admin/schedules/:scheduleId/preview",
+    requireAdmin,
+    async (req, res) => {
+      const scheduleId = positiveInteger(req.params.scheduleId);
+      if (!scheduleId) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid schedule ID.",
+        });
+      }
+
+      const connection = await db.getConnection();
+      try {
+        await connection.beginTransaction();
+        const [existingRows] = await connection.query(
+          `SELECT schedule_id FROM monitor_schedules
+           WHERE schedule_id = ? AND status = 'scheduled'
+             AND start_at >= UTC_TIMESTAMP()
+           LIMIT 1 FOR UPDATE`,
+          [scheduleId]
+        );
+        if (existingRows.length === 0) {
+          await connection.rollback();
+          return res.status(409).json({
+            success: false,
+            message: "Only upcoming schedules can be edited.",
+          });
+        }
+
+        const input = await validateScheduleInput(
+          connection,
+          req.body,
+          scheduleId
+        );
+        const [monitorRows] = await connection.query(
+          "SELECT monitor_name FROM monitors WHERE monitor_id = ? LIMIT 1",
+          [input.monitorId]
+        );
+        const [projectRows] = await connection.query(
+          "SELECT name FROM projects WHERE project_id = ? LIMIT 1",
+          [input.projectId]
+        );
+        const payload = {
+          scheduleType: input.repeatDays ? "weekly" : "once",
+          monitorId: input.monitorId,
+          projectId: input.projectId,
+          notes: input.notes,
+        };
+        let summary;
+
+        if (input.repeatDays) {
+          payload.startDate = req.body.startDate;
+          payload.startTime = input.repeatStartTime;
+          payload.endTime = input.repeatEndTime;
+          payload.repeatDays = input.repeatDays;
+          payload.timeZone = input.timeZone;
+          summary = `Display: ${monitorRows[0].monitor_name}\nProject: ${projectRows[0].name}\nRepeats: ${input.repeatDays.join(", ")} from ${payload.startTime} to ${payload.endTime}, starting ${payload.startDate} (${payload.timeZone})`;
+        } else {
+          payload.startAt = req.body.startAt;
+          payload.endAt = req.body.endAt;
+          const timeZone = isValidTimeZone(req.body.timeZone)
+            ? req.body.timeZone
+            : "UTC";
+          const formatDateTime = (value) =>
+            new Intl.DateTimeFormat("en-SG", {
+              timeZone,
+              dateStyle: "medium",
+              timeStyle: "short",
+            }).format(new Date(value));
+          summary = `Display: ${monitorRows[0].monitor_name}\nProject: ${projectRows[0].name}\nRuns: ${formatDateTime(payload.startAt)} to ${formatDateTime(payload.endAt)} (${timeZone})`;
+        }
+        if (input.notes) summary += `\nNotes: ${input.notes}`;
+
+        await connection.rollback();
+        return res.json({
+          success: true,
+          payload,
+          summary,
+        });
+      } catch (error) {
+        await connection.rollback();
+        if (error.statusCode) {
+          return res.status(error.statusCode).json({
+            success: false,
+            message: error.message,
+          });
+        }
+        console.error("Preview schedule update error:", error);
+        return res.status(500).json({
+          success: false,
+          message: "Unable to validate the proposed schedule changes.",
+        });
+      } finally {
+        connection.release();
+      }
+    }
+  );
 
   app.post("/api/admin/schedules", requireAdmin, async (req, res) => {
     const connection = await db.getConnection();

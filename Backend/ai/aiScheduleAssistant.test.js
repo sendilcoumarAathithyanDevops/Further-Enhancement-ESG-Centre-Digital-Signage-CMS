@@ -1,10 +1,70 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const {
+  findRequestedScheduleDisplay,
   formatUpcomingSchedules,
+  isCancellableSchedule,
+  isScheduleCancellationRequest,
+  isScheduleEditRequest,
   isUpcomingSchedulesRequest,
   loadUpcomingSchedules,
 } = require("./aiScheduleAssistant");
+
+test("recognizes schedule cancellation requests without matching unrelated requests", () => {
+  assert.equal(isScheduleCancellationRequest("Cancel my schedule"), true);
+  assert.equal(isScheduleCancellationRequest("Stop the schedule on Friday"), true);
+  assert.equal(isScheduleCancellationRequest("How do I cancel a schedule?"), true);
+  assert.equal(isScheduleCancellationRequest("Show me upcoming schedules"), false);
+  assert.equal(isScheduleCancellationRequest("Cancel my account"), false);
+});
+
+test("recognizes schedule edit requests without matching unrelated requests", () => {
+  assert.equal(isScheduleEditRequest("Edit my upcoming schedule"), true);
+  assert.equal(isScheduleEditRequest("Change the display for this schedule"), true);
+  assert.equal(isScheduleEditRequest("Reschedule the Friday schedule"), true);
+  assert.equal(isScheduleEditRequest("How do I make a schedule?"), false);
+  assert.equal(isScheduleEditRequest("Update the project description"), false);
+});
+
+test("resolves an explicitly requested display by its full name", () => {
+  const displays = [
+    { monitor_id: 4, monitor_name: "Environmental Monitor 4" },
+    { monitor_id: 5, monitor_name: "Monitor 4" },
+    { monitor_id: 6, monitor_name: "Lobby Display" },
+  ];
+
+  const result = findRequestedScheduleDisplay(
+    "Change the display to environmental monitor 4",
+    displays
+  );
+  assert.equal(result.display.monitor_id, 4);
+  assert.equal(
+    findRequestedScheduleDisplay("Change display to Gallery", displays)
+      .requested,
+    true
+  );
+  assert.equal(
+    findRequestedScheduleDisplay("Change the project to Governance", displays)
+      .requested,
+    false
+  );
+});
+
+test("only offers upcoming and active recurring schedules for cancellation", () => {
+  assert.equal(isCancellableSchedule({ status: "scheduled" }), true);
+  assert.equal(
+    isCancellableSchedule({
+      status: "active",
+      repeat_days: '["monday"]',
+    }),
+    true
+  );
+  assert.equal(
+    isCancellableSchedule({ status: "active", repeat_days: null }),
+    false
+  );
+  assert.equal(isCancellableSchedule({ status: "completed" }), false);
+});
 
 test("recognizes upcoming schedule questions without matching unrelated requests", () => {
   assert.equal(isUpcomingSchedulesRequest("What schedules are coming up?"), true);
