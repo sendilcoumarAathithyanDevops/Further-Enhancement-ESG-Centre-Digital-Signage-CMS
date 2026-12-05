@@ -28,6 +28,228 @@ function isScheduleEditRequest(message) {
   );
 }
 
+function normalizeDisplayPlaylistIntent(message) {
+  return String(message || "").replace(/[^a-z0-9]+/gi, " ");
+}
+
+function isDisplayPlaylistAssignmentRequest(message) {
+  const normalizedMessage = normalizeDisplayPlaylistIntent(message);
+  return (
+    typeof message === "string" &&
+    /\b(?:assign(?:s|ed|ing)?|add|put|set|configure|update|edit|reorder|remove)\b/i.test(
+      normalizedMessage
+    ) &&
+    /\b(?:displays?|monitors?|screens?)\b/i.test(normalizedMessage) &&
+    !/\bschedule(?:s|d)?\b/i.test(normalizedMessage)
+  );
+}
+
+function isDisplayPlaylistEditRequest(message) {
+  const normalizedMessage = normalizeDisplayPlaylistIntent(message);
+  return (
+    typeof message === "string" &&
+    /\b(?:edit(?:ing)?|reorder|change|adjust|move|remove)\b/i.test(
+      normalizedMessage
+    ) &&
+    /\b(?:displays?|monitors?|screens?)\b/i.test(normalizedMessage) &&
+    !/\bschedule(?:s|d)?\b/i.test(normalizedMessage)
+  );
+}
+
+function hasExplicitDisplayPlaylistOrder(message) {
+  return /\b(?:first|then|before|after|in order|in this order)\b/i.test(
+    message
+  );
+}
+
+function findNamedDisplayPlaylistRequest(message, displays, projects) {
+  const normalize = (value) =>
+    String(value || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "");
+  const normalizedMessage = normalize(message);
+  const findLongestMatches = (items, nameField) => {
+    const matches = items
+      .filter((item) => {
+        const name = normalize(item[nameField]);
+        return name && normalizedMessage.includes(name);
+      })
+      .map((item) => ({
+        item,
+        name: normalize(item[nameField]),
+      }));
+    if (matches.length === 0) return [];
+    const longestName = Math.max(...matches.map((match) => match.name.length));
+    return matches
+      .filter((match) => match.name.length === longestName)
+      .map((match) => match.item);
+  };
+  const matchingDisplays = findLongestMatches(displays, "monitor_name");
+  const projectMatches = projects
+    .map((project) => ({
+      project,
+      name: normalize(project.name),
+    }))
+    .filter(
+      (match) => match.name && normalizedMessage.includes(match.name)
+    )
+    .sort((left, right) => {
+      const positionDifference =
+        normalizedMessage.indexOf(normalize(left.project.name)) -
+        normalizedMessage.indexOf(normalize(right.project.name));
+      return positionDifference || right.name.length - left.name.length;
+    });
+  const matchingProjects = projectMatches
+    .filter(
+      (match) =>
+        !projectMatches.some(
+          (other) =>
+            other !== match &&
+            normalizedMessage.indexOf(match.name) ===
+              normalizedMessage.indexOf(other.name) &&
+            other.name.length > match.name.length
+        )
+    )
+    .map((match) => match.project);
+  const firstMarker = /\bfirst\b/i.exec(message);
+  const firstProject = firstMarker
+    ? matchingProjects
+        .map((project) => ({
+          project,
+          position: normalizedMessage.lastIndexOf(normalize(project.name)),
+        }))
+        .filter((match) => match.position >= 0)
+        .sort((left, right) => right.position - left.position)[0]?.project
+    : null;
+  const orderedProjects =
+    firstProject && matchingProjects.some(
+      (project) => Number(project.project_id) === Number(firstProject.project_id)
+    )
+      ? [
+          firstProject,
+          ...matchingProjects.filter(
+            (project) =>
+              Number(project.project_id) !== Number(firstProject.project_id)
+          ),
+        ]
+      : matchingProjects;
+
+  return {
+    display: matchingDisplays.length === 1 ? matchingDisplays[0] : null,
+    displayMatches: matchingDisplays,
+    projects: orderedProjects,
+  };
+}
+
+function findRequestedDisplayPlaylistTarget(message, displays) {
+  const namedDisplay = findNamedDisplayPlaylistRequest(
+    message,
+    displays,
+    []
+  ).display;
+  if (namedDisplay) return namedDisplay;
+
+  const numericDisplayMatch =
+    /\b(?:display|monitor|screen)\s*(?:id\s*)?#?(\d+)\b/i.exec(message);
+  return numericDisplayMatch
+    ? displays.find(
+        (display) =>
+          Number(display.monitor_id) === Number(numericDisplayMatch[1])
+      ) || null
+    : null;
+}
+
+function resolvePlaylistRemoval(message, playlistItems, requireRemovalIntent = true) {
+  const normalizedMessage = normalizeDisplayPlaylistIntent(message);
+  const paddedMessage = ` ${normalizedMessage.trim()} `;
+  if (
+    requireRemovalIntent &&
+    !/\b(?:remove|delete|exclude|take off)\b/i.test(normalizedMessage)
+  ) {
+    return null;
+  }
+  if (/\b(?:all|everything|every project)\b/i.test(normalizedMessage)) {
+    return {
+      projectIds: playlistItems.map((item) => Number(item.projectId)),
+    };
+  }
+
+  const matches = playlistItems
+    .map((item) => {
+      const normalizedName = normalizeDisplayPlaylistIntent(item.name).trim();
+      const position = normalizedName
+        ? paddedMessage.indexOf(` ${normalizedName} `)
+        : -1;
+      const projectId = Number(item.projectId);
+      const idMentioned =
+        Number.isInteger(projectId) &&
+        new RegExp(`\\bprojects?\\s+(?:id\\s*)?#?${projectId}\\b`, "i").test(
+          normalizedMessage
+        );
+      return {
+        projectId,
+        position,
+        end: position + normalizedName.length,
+        matched: position >= 0 || idMentioned,
+        nameLength: normalizedName.length,
+      };
+    })
+    .filter((match) => match.matched)
+    .sort(
+      (left, right) =>
+        right.nameLength - left.nameLength || left.position - right.position
+    );
+  const selectedMatches = [];
+  for (const match of matches) {
+    if (
+      !selectedMatches.some(
+        (selected) =>
+          match.position >= 0 &&
+          selected.position >= 0 &&
+          match.position < selected.end &&
+          selected.position < match.end
+      )
+    ) {
+      selectedMatches.push(match);
+    }
+  }
+  return {
+    projectIds: selectedMatches
+      .sort((left, right) => left.position - right.position)
+      .map((match) => match.projectId),
+  };
+}
+
+function parseNumericDisplayPlaylistRequest(message) {
+  const displayMatch =
+    /\b(?:display|monitor|screen)\s*(?:id\s*)?#?(\d+)\b/i.exec(message);
+  const projectMatches = Array.from(
+    message.matchAll(
+      /\bprojects?\s+(?:id\s*)?(#?\d+(?:(?:\s*,\s*|\s+and\s+|\s*&\s*)(?:projects?\s+)?(?:id\s*)?#?\d+)*)/gi
+    ),
+    (match) => match[1].match(/\d+/g).map(Number)
+  );
+  const projectIds = [...new Set(projectMatches.flat())];
+
+  if (!displayMatch || projectIds.length === 0) return null;
+
+  const firstMatch =
+    /\bproject\s+(?:id\s*)?#?(\d+)\b[\s\S]{0,40}\bfirst\b/i.exec(message);
+  const firstProjectId = firstMatch ? Number(firstMatch[1]) : null;
+  const orderedProjectIds =
+    firstProjectId && projectIds.includes(firstProjectId)
+      ? [
+          firstProjectId,
+          ...projectIds.filter((projectId) => projectId !== firstProjectId),
+        ]
+      : projectIds;
+
+  return {
+    monitorId: Number(displayMatch[1]),
+    projectIds: orderedProjectIds,
+  };
+}
+
 function findRequestedScheduleDisplay(message, displays) {
   const normalizedMessage = String(message || "")
     .toLowerCase()
@@ -175,8 +397,15 @@ function formatUpcomingSchedules(rows, viewerTimeZone) {
 
 module.exports = {
   formatUpcomingSchedules,
+  findNamedDisplayPlaylistRequest,
+  findRequestedDisplayPlaylistTarget,
   findRequestedScheduleDisplay,
+  hasExplicitDisplayPlaylistOrder,
   isCancellableSchedule,
+  isDisplayPlaylistAssignmentRequest,
+  isDisplayPlaylistEditRequest,
+  parseNumericDisplayPlaylistRequest,
+  resolvePlaylistRemoval,
   isScheduleCancellationRequest,
   isScheduleEditRequest,
   isUpcomingSchedulesRequest,

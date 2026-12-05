@@ -514,6 +514,28 @@ function getFollowUpPrompt(text) {
   return "Please continue with the next step from your previous answer.";
 }
 
+function isDisplayPlaylistAssignmentRequest(text) {
+  const normalizedText = text.replace(/[^a-z0-9]+/gi, " ");
+  return (
+    /\b(?:assign(?:s|ed|ing)?|add|put|set|configure|update|edit|reorder|remove)\b/i.test(
+      normalizedText
+    ) &&
+    /\b(?:displays?|monitors?|screens?)\b/i.test(normalizedText) &&
+    !/\bschedule(?:s|d)?\b/i.test(normalizedText)
+  );
+}
+
+function isDisplayPlaylistEditRequest(text) {
+  const normalizedText = text.replace(/[^a-z0-9]+/gi, " ");
+  return (
+    /\b(?:edit(?:ing)?|reorder|change|adjust|move|remove)\b/i.test(
+      normalizedText
+    ) &&
+    /\b(?:displays?|monitors?|screens?)\b/i.test(normalizedText) &&
+    !/\bschedule(?:s|d)?\b/i.test(normalizedText)
+  );
+}
+
 function isTemplateCreationRequest(text) {
   const mentionsTemplate = /\b(?:templates?|layouts?)\b/i.test(text);
   const asksToCreate =
@@ -548,6 +570,8 @@ export default function AISupportBubble() {
     useState(false);
   const [scheduleEdit, setScheduleEdit] = useState(null);
   const [scheduleEditSaving, setScheduleEditSaving] = useState(false);
+  const [playlistAssignment, setPlaylistAssignment] = useState(null);
+  const [playlistAssignmentSaving, setPlaylistAssignmentSaving] = useState(false);
   const [scheduleOptions, setScheduleOptions] = useState({
     monitors: [],
     projects: [],
@@ -571,9 +595,11 @@ export default function AISupportBubble() {
     scheduleSaving ||
     scheduleCancellationSaving ||
     scheduleEditSaving ||
+    playlistAssignmentSaving ||
     scheduleFlow ||
     Boolean(scheduleCancellation) ||
     Boolean(scheduleEdit) ||
+    Boolean(playlistAssignment) ||
     Boolean(templateFlow) ||
     Boolean(pendingTemplateUse);
 
@@ -1278,6 +1304,148 @@ export default function AISupportBubble() {
     ]);
   };
 
+  const proposePlaylistAssignment = async (request, options = {}) => {
+    setPlaylistAssignmentSaving(true);
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/ai-support/display-playlists/propose`,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ request, ...options }),
+        }
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(
+          data?.message || "Unable to prepare the display assignment."
+        );
+      }
+
+      if (data.currentPlaylist) {
+        setPlaylistAssignment({
+          step: "edit_request",
+          request,
+          monitorId: data.currentPlaylist.monitorId,
+          action: data.action || null,
+        });
+        setMessages((current) => [
+          ...current,
+          { role: "assistant", content: data.clarification },
+        ]);
+        return;
+      }
+
+      if (data.clarification) {
+        setPlaylistAssignment({
+          step: "clarify",
+          request,
+          clarificationType: data.clarificationType || null,
+          mode: options.mode,
+          monitorId: options.monitorId,
+          change: options.change,
+          action: data.action || options.action,
+        });
+        setMessages((current) => [
+          ...current,
+          { role: "assistant", content: data.clarification },
+        ]);
+        return;
+      }
+
+      if (!data.proposal || !Array.isArray(data.proposal.items)) {
+        throw new Error("The assistant returned an invalid playlist proposal.");
+      }
+      setPlaylistAssignment({
+        step: "confirm",
+        proposal: data.proposal,
+        summary: data.summary,
+        mode: data.mode || options.mode,
+      });
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: `Please confirm this Display Manager change:\n${data.summary}`,
+          confirmation: "display-playlist",
+        },
+      ]);
+    } catch (error) {
+      setPlaylistAssignment(null);
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: error.message || "Unable to prepare the display assignment.",
+        },
+      ]);
+    } finally {
+      setPlaylistAssignmentSaving(false);
+    }
+  };
+
+  const confirmPlaylistAssignment = async () => {
+    if (playlistAssignmentSaving || playlistAssignment?.step !== "confirm") {
+      return;
+    }
+    const { proposal } = playlistAssignment;
+    setPlaylistAssignmentSaving(true);
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/monitors/${proposal.monitorId}/playlist`,
+        {
+          method: "PUT",
+          credentials: "include",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ items: proposal.items }),
+        }
+      );
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data?.message || "Unable to save the display playlist.");
+      }
+      setPlaylistAssignment(null);
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: data.message || "Display playlist updated successfully.",
+          tool: { label: "Confirmed Display Manager update" },
+        },
+      ]);
+    } catch (error) {
+      setPlaylistAssignment(null);
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: `${error.message || "Unable to save the display playlist."} Check Display Manager before retrying.`,
+        },
+      ]);
+    } finally {
+      setPlaylistAssignmentSaving(false);
+    }
+  };
+
+  const cancelPlaylistAssignment = () => {
+    if (playlistAssignmentSaving) return;
+    setPlaylistAssignment(null);
+    setMessages((current) => [
+      ...current,
+      {
+        role: "assistant",
+        content: "Display playlist update cancelled. Nothing was changed.",
+      },
+    ]);
+  };
+
   const confirmScheduleCancellation = async () => {
     if (
       scheduleCancellationSaving ||
@@ -1330,7 +1498,15 @@ export default function AISupportBubble() {
   const sendMessage = async (event) => {
     event.preventDefault();
     const text = input.trim();
-    if (!text || loading || scheduleSaving || scheduleEditSaving) return;
+    if (
+      !text ||
+      loading ||
+      scheduleSaving ||
+      scheduleEditSaving ||
+      playlistAssignmentSaving
+    ) {
+      return;
+    }
 
     const nextMessages = [...messages, { role: "user", content: text }];
     setMessages(nextMessages);
@@ -1358,6 +1534,94 @@ export default function AISupportBubble() {
 
     if (scheduleEdit?.step === "moreChanges") {
       handleAdditionalScheduleEditReply(text);
+      return;
+    }
+
+    if (playlistAssignment?.step === "clarify") {
+      if (/^(?:cancel|stop|never mind)[.!]?$/i.test(text)) {
+        cancelPlaylistAssignment();
+        return;
+      }
+      if (playlistAssignment.mode === "edit") {
+        proposePlaylistAssignment(
+          `${playlistAssignment.request}\n${text}`,
+          { mode: "edit" }
+        );
+        return;
+      }
+      if (
+        playlistAssignment.mode === "reorder" ||
+        playlistAssignment.mode === "update"
+      ) {
+        proposePlaylistAssignment(
+          `${playlistAssignment.request}\n${text}`,
+          {
+            mode: playlistAssignment.mode,
+            monitorId: playlistAssignment.monitorId,
+            change: `${playlistAssignment.change || ""}\n${text}`.trim(),
+            ...(playlistAssignment.action
+              ? { action: playlistAssignment.action }
+              : {}),
+          }
+        );
+        return;
+      }
+      const clarificationReply =
+        playlistAssignment.clarificationType === "project_order"
+          ? `${text} first`
+          : text;
+      proposePlaylistAssignment(
+        `${playlistAssignment.request}\n${clarificationReply}`
+      );
+      return;
+    }
+
+    if (playlistAssignment?.step === "edit_request") {
+      if (/^(?:cancel|stop|never mind)[.!]?$/i.test(text)) {
+        cancelPlaylistAssignment();
+        return;
+      }
+      proposePlaylistAssignment(
+        `${playlistAssignment.request}\n${text}`,
+        {
+          mode: "update",
+          monitorId: playlistAssignment.monitorId,
+          change: text,
+          ...(playlistAssignment.action
+            ? { action: playlistAssignment.action }
+            : {}),
+        }
+      );
+      return;
+    }
+
+    if (isDisplayPlaylistEditRequest(text)) {
+      if (getStoredUserRole() !== "admin") {
+        setMessages((current) => [
+          ...current,
+          {
+            role: "assistant",
+            content: "Only administrators can edit display playlists.",
+          },
+        ]);
+        return;
+      }
+      proposePlaylistAssignment(text, { mode: "edit" });
+      return;
+    }
+
+    if (isDisplayPlaylistAssignmentRequest(text)) {
+      if (getStoredUserRole() !== "admin") {
+        setMessages((current) => [
+          ...current,
+          {
+            role: "assistant",
+            content: "Only administrators can assign projects to displays.",
+          },
+        ]);
+        return;
+      }
+      proposePlaylistAssignment(text);
       return;
     }
 
@@ -1425,6 +1689,10 @@ export default function AISupportBubble() {
       const data = await response.json();
       if (!response.ok) {
         throw new Error(data?.message || "Unable to contact the support assistant.");
+      }
+      if (data.tool?.name === "display_playlist_assignment_request") {
+        await proposePlaylistAssignment(data.data?.request || text);
+        return;
       }
       if (data.tool?.name === "schedule_cancellation_options") {
         setScheduleCancellation(
@@ -1765,6 +2033,29 @@ export default function AISupportBubble() {
                     </button>
                   </div>
                 )}
+                {message.confirmation === "display-playlist" && (
+                  <div className="ai-support-confirmation">
+                    <button
+                      type="button"
+                      onClick={confirmPlaylistAssignment}
+                      disabled={playlistAssignmentSaving}
+                    >
+                      {playlistAssignment?.mode === "reorder"
+                        ? "Confirm and save order"
+                        : playlistAssignment?.mode === "update"
+                          ? "Confirm playlist changes"
+                          : "Confirm and assign"}
+                    </button>
+                    <button
+                      type="button"
+                      className="ai-support-confirmation-cancel"
+                      onClick={cancelPlaylistAssignment}
+                      disabled={playlistAssignmentSaving}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
                 {message.template && (
                   <button
                     type="button"
@@ -1804,6 +2095,11 @@ export default function AISupportBubble() {
                 Checking schedule changes...
               </div>
             )}
+            {playlistAssignmentSaving && (
+              <div className="ai-support-message ai-support-message--assistant ai-support-message--typing">
+                Preparing display playlist...
+              </div>
+            )}
             <div ref={messagesEndRef} />
           </div>
 
@@ -1826,6 +2122,10 @@ export default function AISupportBubble() {
                             ? "Describe the changes you want..."
                             : scheduleEdit?.step === "moreChanges"
                               ? "Add another change or reply no..."
+                              : playlistAssignment?.step === "clarify"
+                                ? playlistAssignment?.step === "edit_request"
+                                  ? "Describe the playlist changes..."
+                                  : "Clarify the display or projects..."
                       : "Ask for help..."
               }
               aria-label="Support message"
@@ -1836,8 +2136,10 @@ export default function AISupportBubble() {
                 scheduleSaving ||
                 scheduleCancellationSaving ||
                 scheduleEditSaving ||
+                playlistAssignmentSaving ||
                 scheduleCancellation?.step === "confirm" ||
                 scheduleEdit?.step === "confirm" ||
+                playlistAssignment?.step === "confirm" ||
                 templateFlow?.step === "confirm" ||
                 Boolean(pendingTemplateUse)
               }
@@ -1850,8 +2152,10 @@ export default function AISupportBubble() {
                 scheduleSaving ||
                 scheduleCancellationSaving ||
                 scheduleEditSaving ||
+                playlistAssignmentSaving ||
                 scheduleCancellation?.step === "confirm" ||
                 scheduleEdit?.step === "confirm" ||
+                playlistAssignment?.step === "confirm" ||
                 templateFlow?.step === "confirm" ||
                 Boolean(pendingTemplateUse) ||
                 !input.trim()

@@ -1,13 +1,20 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const {
+  findNamedDisplayPlaylistRequest,
+  findRequestedDisplayPlaylistTarget,
   findRequestedScheduleDisplay,
   formatUpcomingSchedules,
+  hasExplicitDisplayPlaylistOrder,
   isCancellableSchedule,
+  isDisplayPlaylistAssignmentRequest,
+  isDisplayPlaylistEditRequest,
   isScheduleCancellationRequest,
   isScheduleEditRequest,
   isUpcomingSchedulesRequest,
   loadUpcomingSchedules,
+  parseNumericDisplayPlaylistRequest,
+  resolvePlaylistRemoval,
 } = require("./aiScheduleAssistant");
 
 test("recognizes schedule cancellation requests without matching unrelated requests", () => {
@@ -47,6 +54,171 @@ test("resolves an explicitly requested display by its full name", () => {
     findRequestedScheduleDisplay("Change the project to Governance", displays)
       .requested,
     false
+  );
+});
+
+test("recognizes display playlist assignments without matching schedule edits", () => {
+  assert.equal(
+    isDisplayPlaylistAssignmentRequest(
+      "Assign projects 1 and 2 to display 2, with project 2 first"
+    ),
+    true
+  );
+  assert.equal(
+    isDisplayPlaylistAssignmentRequest(
+      "I want to assign Climate Risk to Environmental Monitor 4"
+    ),
+    true
+  );
+  assert.equal(
+    isDisplayPlaylistAssignmentRequest(
+      "Assign Climate Risk to environmental_monitor_4"
+    ),
+    true
+  );
+  assert.equal(
+    isDisplayPlaylistAssignmentRequest("Add project 5 to monitor 3"),
+    true
+  );
+  assert.equal(
+    isDisplayPlaylistAssignmentRequest("Update schedule 5 on display 2"),
+    false
+  );
+  assert.equal(
+    isDisplayPlaylistAssignmentRequest("Show projects on display 2"),
+    false
+  );
+  assert.equal(
+    isDisplayPlaylistEditRequest("Edit environmental_monitor_4"),
+    true
+  );
+  assert.equal(
+    isDisplayPlaylistEditRequest(
+      "Remove Climate Risk from Environmental Monitor 4"
+    ),
+    true
+  );
+  assert.equal(
+    isDisplayPlaylistEditRequest("Edit schedule 5 on display 2"),
+    false
+  );
+});
+
+test("resolves project and display names even when the word project is omitted", () => {
+  const result = findNamedDisplayPlaylistRequest(
+    "I want to assign climate risk to environmental_monitor_4",
+    [
+      { monitor_id: 4, monitor_name: "Environmental Monitor 4" },
+      { monitor_id: 5, monitor_name: "Social Monitor 4" },
+    ],
+    [
+      { project_id: 11, name: "Climate Risk" },
+      { project_id: 12, name: "Climate Risk Adaptation" },
+    ]
+  );
+  assert.equal(result.display.monitor_id, 4);
+  assert.equal(result.projects[0].project_id, 11);
+});
+
+test("prefers a display name over the number at the end of that name", () => {
+  const displays = [
+    { monitor_id: 4, monitor_name: "Lobby Display" },
+    { monitor_id: 20, monitor_name: "Environmental Monitor 4" },
+  ];
+
+  assert.equal(
+    findRequestedDisplayPlaylistTarget("Edit Environmental Monitor 4", displays)
+      .monitor_id,
+    20
+  );
+  assert.equal(
+    findRequestedDisplayPlaylistTarget("Edit display 4", displays).monitor_id,
+    4
+  );
+});
+
+test("resolves only the named playlist removal target", () => {
+  const playlist = [
+    { projectId: 22, name: "Testing 2" },
+    { projectId: 11, name: "Climate Risk" },
+  ];
+
+  assert.deepEqual(
+    resolvePlaylistRemoval(
+      "Remove Testing 2 from Environmental Monitor 4",
+      playlist
+    ),
+    { projectIds: [22] }
+  );
+  assert.deepEqual(
+    resolvePlaylistRemoval("Testing 2", playlist, false),
+    { projectIds: [22] }
+  );
+  assert.deepEqual(
+    resolvePlaylistRemoval("remove it", playlist, false),
+    { projectIds: [] }
+  );
+});
+
+test("resolves multiple named projects in the order mentioned", () => {
+  const result = findNamedDisplayPlaylistRequest(
+    "Assign Climate Risk and Water Resilience to Environmental Monitor 4",
+    [{ monitor_id: 4, monitor_name: "Environmental Monitor 4" }],
+    [
+      { project_id: 12, name: "Water Resilience" },
+      { project_id: 11, name: "Climate Risk" },
+    ]
+  );
+  assert.deepEqual(
+    result.projects.map((project) => project.project_id),
+    [11, 12]
+  );
+});
+
+test("moves a named project to the front when the user replies with its name", () => {
+  const result = findNamedDisplayPlaylistRequest(
+    "I want to assign Testing 2 and Climate Risk to Environmental Monitor 4\nClimate Risk first",
+    [{ monitor_id: 4, monitor_name: "Environmental Monitor 4" }],
+    [
+      { project_id: 22, name: "Testing 2" },
+      { project_id: 11, name: "Climate Risk" },
+    ]
+  );
+  assert.deepEqual(
+    result.projects.map((project) => project.project_id),
+    [11, 22]
+  );
+});
+
+test("detects when a multiple-project request needs an order clarification", () => {
+  assert.equal(
+    hasExplicitDisplayPlaylistOrder("Assign project 1 and 2 to display 2"),
+    false
+  );
+  assert.equal(
+    hasExplicitDisplayPlaylistOrder(
+      "Assign project 1 and 2 to display 2 with project 2 first"
+    ),
+    true
+  );
+});
+
+test("parses numeric display and project IDs with explicit first-project ordering", () => {
+  assert.deepEqual(
+    parseNumericDisplayPlaylistRequest(
+      "Can you assign project 1 and 2 to display 2 with project 2 showing first?"
+    ),
+    { monitorId: 2, projectIds: [2, 1] }
+  );
+  assert.deepEqual(
+    parseNumericDisplayPlaylistRequest("Assign project 1 to display 2"),
+    { monitorId: 2, projectIds: [1] }
+  );
+  assert.deepEqual(
+    parseNumericDisplayPlaylistRequest(
+      "Assign project 1 and project 2 to display 2"
+    ),
+    { monitorId: 2, projectIds: [1, 2] }
   );
 });
 
