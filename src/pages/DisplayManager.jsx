@@ -27,6 +27,20 @@ function SummaryCard({ icon, label, value, helper, tone }) {
     );
 }
 
+function formatPlaylistDuration(totalSeconds) {
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+
+    if (hours > 0) {
+        return `${hours} hr ${minutes} min ${seconds} sec`;
+    }
+    if (minutes > 0) {
+        return `${minutes} min ${seconds} sec`;
+    }
+    return `${seconds} sec`;
+}
+
 function DisplayManager() {
     const [displays, setDisplays] = useState([]);
     const [selectedCategory, setSelectedCategory] = useState("environmental");
@@ -48,6 +62,18 @@ function DisplayManager() {
     const [fallbackError, setFallbackError] = useState("");
     const [fallbackWarning, setFallbackWarning] = useState("");
     const [fallbackSuccess, setFallbackSuccess] = useState("");
+
+    const totalPlaylistSeconds = playlistItems.reduce(
+        (total, item) =>
+            total +
+            item.pages.reduce((projectTotal, page) => {
+                const duration = Number(page.durationSeconds);
+                return projectTotal + (
+                    Number.isFinite(duration) && duration > 0 ? duration : 0
+                );
+            }, 0),
+        0
+    );
 
     const loadDisplays = async (showLoading = true) => {
     try {
@@ -357,53 +383,56 @@ function DisplayManager() {
         return event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
     };
 
-    const handlePlaylistDragStart = (event, projectId) => {
-        event.dataTransfer.effectAllowed = "move";
-        event.dataTransfer.setData("text/plain", String(projectId));
-        setDraggedPlaylistProjectId(projectId);
-    };
-
     const handlePlaylistDragOver = (event, projectId) => {
         event.preventDefault();
         event.dataTransfer.dropEffect = "move";
+        const position = getPlaylistDropPosition(event);
         setPlaylistDropTarget({
             projectId,
-            position: getPlaylistDropPosition(event),
+            position,
         });
-    };
 
-    const handlePlaylistDrop = (event, targetProjectId) => {
-        event.preventDefault();
         const draggedProjectId =
             Number(event.dataTransfer.getData("text/plain")) || draggedPlaylistProjectId;
-        const position = getPlaylistDropPosition(event);
+        if (!draggedProjectId || draggedProjectId === projectId) return;
 
         setPlaylistItems((currentItems) => {
             const sourceIndex = currentItems.findIndex(
                 (item) => item.projectId === draggedProjectId
             );
             const targetIndex = currentItems.findIndex(
-                (item) => item.projectId === targetProjectId
+                (item) => item.projectId === projectId
             );
 
-            if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) {
-                return currentItems;
-            }
+            if (sourceIndex < 0 || targetIndex < 0) return currentItems;
+
+            let insertIndex = targetIndex + (position === "after" ? 1 : 0);
+            if (sourceIndex < insertIndex) insertIndex -= 1;
+            if (sourceIndex === insertIndex) return currentItems;
 
             const updatedItems = [...currentItems];
             const [draggedItem] = updatedItems.splice(sourceIndex, 1);
-            let insertIndex = targetIndex + (position === "after" ? 1 : 0);
-
-            if (sourceIndex < insertIndex) {
-                insertIndex -= 1;
-            }
-
             updatedItems.splice(insertIndex, 0, draggedItem);
             return updatedItems;
         });
+    };
+
+    const handlePlaylistDrop = (event, targetProjectId) => {
+        event.preventDefault();
+        handlePlaylistDragOver(event, targetProjectId);
 
         setDraggedPlaylistProjectId(null);
         setPlaylistDropTarget(null);
+    };
+
+    const handlePlaylistDragStart = (event, projectId) => {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", String(projectId));
+        const row = event.currentTarget.closest(".dm-summary-row");
+        if (row && event.dataTransfer.setDragImage) {
+            event.dataTransfer.setDragImage(row, 28, 24);
+        }
+        setDraggedPlaylistProjectId(projectId);
     };
 
     const handlePlaylistDragEnd = () => {
@@ -859,9 +888,13 @@ function DisplayManager() {
                             <div className="dm-modal-content single">
                                 <div className="dm-selected-summary">
                                     <h3>Playlist Order</h3>
+                                    <div className="dm-playlist-runtime" role="status" aria-live="polite">
+                                        <span>Total playlist length</span>
+                                        <strong>{formatPlaylistDuration(totalPlaylistSeconds)}</strong>
+                                    </div>
                                     {playlistItems.length > 0 && (
                                         <p className="dm-reorder-instructions">
-                                            Drag projects to reorder. The top project plays first; the bottom plays last.
+                                            Drag the grip to reorder; projects shift as you move. Top plays first, bottom plays last.
                                         </p>
                                     )}
 
@@ -874,20 +907,27 @@ function DisplayManager() {
                                                     `drop-${playlistDropTarget.position}`,
                                             ].filter(Boolean).join(" ")}
                                             key={item.projectId}
-                                            draggable="true"
-                                            onDragStart={(event) =>
-                                                handlePlaylistDragStart(event, item.projectId)
-                                            }
                                             onDragOver={(event) =>
                                                 handlePlaylistDragOver(event, item.projectId)
                                             }
                                             onDrop={(event) =>
                                                 handlePlaylistDrop(event, item.projectId)
                                             }
-                                            onDragEnd={handlePlaylistDragEnd}
                                         >
                                             <div className="dm-summary-project">
-                                                <FiMenu className="dm-drag-handle" aria-hidden="true" />
+                                                <button
+                                                    type="button"
+                                                    className="dm-drag-handle"
+                                                    draggable="true"
+                                                    aria-label={`Drag ${item.projectName} to reorder`}
+                                                    title="Drag to reorder"
+                                                    onDragStart={(event) =>
+                                                        handlePlaylistDragStart(event, item.projectId)
+                                                    }
+                                                    onDragEnd={handlePlaylistDragEnd}
+                                                >
+                                                    <FiMenu aria-hidden="true" />
+                                                </button>
                                                 <span>
                                                     {index + 1}. {item.projectName}
                                                 </span>

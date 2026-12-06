@@ -714,6 +714,246 @@ describe("AI support chat", () => {
     ).toBeInTheDocument();
   });
 
+  it("offers page timing changes after preparing a playlist and saves the chosen duration", async () => {
+    localStorage.setItem("user", JSON.stringify({ role: "admin" }));
+    const proposalItems = [
+      {
+        projectId: 7,
+        projectName: "Water Project",
+        projectLoopCount: 1,
+        slideDurationSeconds: 10,
+        pages: [
+          {
+            canvasId: 70,
+            pageOrder: 1,
+            pageName: "Welcome",
+            durationSeconds: 10,
+          },
+          {
+            canvasId: 71,
+            pageOrder: 2,
+            pageName: "Results",
+            durationSeconds: 10,
+          },
+        ],
+      },
+    ];
+    global.fetch = jest.fn((url) => {
+      if (url.endsWith("/ai-support/display-playlists/propose")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            proposal: { monitorId: 2, items: proposalItems },
+            summary: "Display Lobby will play Water Project.",
+          }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          success: true,
+          message: "Playlist saved successfully.",
+        }),
+      });
+    });
+
+    render(<AISupportBubble />);
+    fireEvent.click(screen.getByRole("button", { name: "Open AI support chat" }));
+    const input = screen.getByRole("textbox", { name: "Support message" });
+    fireEvent.change(input, {
+      target: { value: "Add Water Project to display 2" },
+    });
+    fireEvent.submit(input.closest("form"));
+
+    expect(
+      await screen.findByText(/Each page is 10 seconds by default/)
+    ).toBeInTheDocument();
+    const reply = (value) => {
+      fireEvent.change(input, { target: { value } });
+      fireEvent.submit(input.closest("form"));
+    };
+    reply("yes");
+    expect(await screen.findByText(/page 2 \(Results\): 10 seconds/)).toBeInTheDocument();
+    reply("Water Project page 2 to 25 seconds");
+    expect(
+      await screen.findByText(/Set Water Project, page 2 to 25 seconds/)
+    ).toBeInTheDocument();
+    reply("done");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm and assign" })
+    );
+
+    await waitFor(() => {
+      const saveCall = global.fetch.mock.calls.find(
+        ([url, options]) =>
+          url.endsWith("/api/monitors/2/playlist") && options.method === "PUT"
+      );
+      expect(saveCall).toBeDefined();
+      expect(JSON.parse(saveCall[1].body)).toEqual({
+        items: [
+          {
+            ...proposalItems[0],
+            pages: [
+              proposalItems[0].pages[0],
+              { ...proposalItems[0].pages[1], durationSeconds: 25 },
+            ],
+          },
+        ],
+      });
+    });
+  });
+
+  it("asks whether to replace or add, then collects the full playlist order", async () => {
+    localStorage.setItem("user", JSON.stringify({ role: "admin" }));
+    const newItem = {
+      projectId: 7,
+      projectName: "Water Project",
+      projectLoopCount: 1,
+      slideDurationSeconds: 10,
+      pages: [
+        {
+          canvasId: 70,
+          pageOrder: 1,
+          pageName: "Welcome",
+          durationSeconds: 10,
+        },
+      ],
+    };
+    const existingItem = {
+      projectId: 5,
+      name: "Community Project",
+      projectLoopCount: 1,
+      slideDurationSeconds: 10,
+      pages: [
+        {
+          canvasId: 50,
+          pageOrder: 1,
+          pageName: "Overview",
+          durationSeconds: 10,
+        },
+      ],
+    };
+    global.fetch = jest.fn((url) => {
+      if (url.endsWith("/ai-support/display-playlists/propose")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            proposal: { monitorId: 2, items: [newItem] },
+            playlistConflict: {
+              displayName: "Lobby Display",
+              items: [existingItem],
+            },
+            summary:
+              "Display Lobby Display will play:\n1. Water Project\n\nThis will replace the current playlist.",
+          }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          success: true,
+          message: "Playlist saved successfully.",
+        }),
+      });
+    });
+
+    render(<AISupportBubble />);
+    fireEvent.click(screen.getByRole("button", { name: "Open AI support chat" }));
+    const input = screen.getByRole("textbox", { name: "Support message" });
+    const reply = (value) => {
+      fireEvent.change(input, { target: { value } });
+      fireEvent.submit(input.closest("form"));
+    };
+    reply("Add Water Project to display 2");
+    expect(await screen.findByText(/There is already a playlist/i)).toBeInTheDocument();
+
+    reply("add");
+    expect(await screen.findByText(/What order should the full playlist play in/i)).toBeInTheDocument();
+    reply("Water Project, then Community Project");
+    expect(await screen.findByText(/Each page is 10 seconds by default/)).toBeInTheDocument();
+    reply("no");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm playlist changes" })
+    );
+
+    await waitFor(() => {
+      const saveCall = global.fetch.mock.calls.find(
+        ([url, options]) =>
+          url.endsWith("/api/monitors/2/playlist") && options.method === "PUT"
+      );
+      expect(saveCall).toBeDefined();
+      expect(JSON.parse(saveCall[1].body)).toEqual({
+        items: [newItem, existingItem],
+      });
+    });
+  });
+
+  it("replaces the existing playlist when the user chooses replace", async () => {
+    localStorage.setItem("user", JSON.stringify({ role: "admin" }));
+    const newItem = {
+      projectId: 7,
+      projectName: "Water Project",
+      projectLoopCount: 1,
+      slideDurationSeconds: 10,
+      pages: [],
+    };
+    global.fetch = jest.fn((url) => {
+      if (url.endsWith("/ai-support/display-playlists/propose")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            proposal: { monitorId: 2, items: [newItem] },
+            playlistConflict: {
+              displayName: "Lobby Display",
+              items: [
+                {
+                  projectId: 5,
+                  name: "Community Project",
+                  projectLoopCount: 1,
+                  slideDurationSeconds: 10,
+                  pages: [],
+                },
+              ],
+            },
+            summary:
+              "Display Lobby Display will play:\n1. Water Project\n\nThis will replace the current playlist.",
+          }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ success: true, message: "Playlist saved successfully." }),
+      });
+    });
+
+    render(<AISupportBubble />);
+    fireEvent.click(screen.getByRole("button", { name: "Open AI support chat" }));
+    const input = screen.getByRole("textbox", { name: "Support message" });
+    const reply = (value) => {
+      fireEvent.change(input, { target: { value } });
+      fireEvent.submit(input.closest("form"));
+    };
+    reply("Add Water Project to display 2");
+    await screen.findByText(/There is already a playlist/i);
+    reply("replace");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm and assign" })
+    );
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        "http://localhost:5000/api/monitors/2/playlist",
+        expect.objectContaining({
+          method: "PUT",
+          body: JSON.stringify({ items: [newItem] }),
+        })
+      );
+    });
+  });
+
   it("shows a display's current playlist before collecting and saving an order edit", async () => {
     localStorage.setItem("user", JSON.stringify({ role: "admin" }));
     const reorderedItems = [
@@ -800,6 +1040,8 @@ describe("AI support chat", () => {
       monitorId: 4,
       change: "Move Climate Risk first",
     });
+    fireEvent.change(input, { target: { value: "no" } });
+    fireEvent.submit(input.closest("form"));
     fireEvent.click(
       screen.getByRole("button", { name: "Confirm playlist changes" })
     );
@@ -861,6 +1103,8 @@ describe("AI support chat", () => {
       request: "Remove Climate Risk from Environmental Monitor 4",
       mode: "edit",
     });
+    fireEvent.change(input, { target: { value: "no" } });
+    fireEvent.submit(input.closest("form"));
     fireEvent.click(
       screen.getByRole("button", { name: "Confirm playlist changes" })
     );

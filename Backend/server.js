@@ -1624,11 +1624,16 @@ app.post("/ai-support/display-playlists/propose", async (req, res) => {
       const items = [];
       for (const row of rows) {
         const [pages] = await db.query(
-          `SELECT canvas_id, page_order, duration_seconds
-           FROM monitor_playlist_pages
-           WHERE playlist_item_id = ?
-           ORDER BY page_order`,
-          [row.playlist_item_id]
+          `SELECT c.canvas_id, c.canvas_order AS page_order,
+                  c.name AS page_name,
+                  COALESCE(mpp.duration_seconds, 10) AS duration_seconds
+           FROM canvases c
+           LEFT JOIN monitor_playlist_pages mpp
+             ON mpp.canvas_id = c.canvas_id
+             AND mpp.playlist_item_id = ?
+           WHERE c.project_id = ?
+           ORDER BY c.canvas_order, c.canvas_id`,
+          [row.playlist_item_id, row.project_id]
         );
         items.push({
           projectId: Number(row.project_id),
@@ -1639,6 +1644,7 @@ app.post("/ai-support/display-playlists/propose", async (req, res) => {
             canvasId: Number(page.canvas_id),
             pageOrder: Number(page.page_order),
             durationSeconds: Number(page.duration_seconds),
+            pageName: page.page_name,
           })),
         });
       }
@@ -1964,17 +1970,33 @@ app.post("/ai-support/display-playlists/propose", async (req, res) => {
       });
     }
 
-    const [currentPlaylist] = mode !== "assign"
-      ? [currentItems]
-      : await db.query(
-      `SELECT p.name
-       FROM monitor_playlist_items mpi
-       JOIN projects p ON p.project_id = mpi.project_id
-       WHERE mpi.monitor_id = ? AND mpi.is_active = TRUE
-       ORDER BY mpi.display_order, mpi.playlist_item_id`,
-      [monitorId]
-    );
+    const currentPlaylist =
+      mode !== "assign"
+        ? currentItems
+        : await loadCurrentPlaylist(monitorId);
     const projectNames = selectedProjects.map((project) => project.name);
+    const pagesByProjectId = new Map();
+    if (mode === "assign" && selectedProjects.length > 0) {
+      const placeholders = selectedProjects.map(() => "?").join(",");
+      const [canvasRows] = await db.query(
+        `SELECT canvas_id, project_id, canvas_order, name
+         FROM canvases
+         WHERE project_id IN (${placeholders})
+         ORDER BY project_id, canvas_order, canvas_id`,
+        selectedProjects.map((project) => Number(project.project_id))
+      );
+      for (const canvas of canvasRows) {
+        const projectId = Number(canvas.project_id);
+        const pages = pagesByProjectId.get(projectId) || [];
+        pages.push({
+          canvasId: Number(canvas.canvas_id),
+          pageOrder: Number(canvas.canvas_order),
+          pageName: canvas.name,
+          durationSeconds: 10,
+        });
+        pagesByProjectId.set(projectId, pages);
+      }
+    }
     const removedProjects = currentItems.filter(
        (item) => !projectIds.includes(item.projectId)
     );
@@ -2004,6 +2026,7 @@ app.post("/ai-support/display-playlists/propose", async (req, res) => {
                 );
                 return {
                   projectId,
+                  projectName: item.name,
                   projectLoopCount: item.projectLoopCount,
                   slideDurationSeconds: item.slideDurationSeconds,
                   pages: item.pages,
@@ -2011,11 +2034,22 @@ app.post("/ai-support/display-playlists/propose", async (req, res) => {
               })
             : projectIds.map((projectId) => ({
                 projectId,
+                projectName: selectedProjects.find(
+                  (project) => Number(project.project_id) === projectId
+                ).name,
                 projectLoopCount: 1,
                 slideDurationSeconds: 10,
-                pages: [],
+                pages: pagesByProjectId.get(projectId) || [],
               })),
       },
+      ...(mode === "assign" && currentPlaylist.length > 0
+        ? {
+            playlistConflict: {
+                displayName: display.monitor_name,
+                items: currentPlaylist,
+            },
+          }
+        : {}),
       summary: `Display ${display.monitor_name} (ID ${display.monitor_id}) ${
         projectNames.length > 0
           ? `will play:\n${projectNames

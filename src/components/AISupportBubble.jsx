@@ -91,6 +91,65 @@ function findScheduleFromList(schedules, value) {
   );
 }
 
+function getPlaylistProjectName(item) {
+  return item.projectName || item.name || `Project ${item.projectId}`;
+}
+
+function getPlaylistTimingSummary(items) {
+  return items
+    .flatMap((item) =>
+      (item.pages || []).map(
+        (page) =>
+          `- ${getPlaylistProjectName(item)}, page ${page.pageOrder} (${page.pageName || page.name || `Page ${page.pageOrder}`}): ${page.durationSeconds || 10} seconds`
+      )
+    )
+    .join("\n");
+}
+
+function getPlaylistPageOptions(items) {
+  return items.flatMap((item) =>
+    (item.pages || []).map((page) => ({
+      projectId: Number(item.projectId),
+      projectName: getPlaylistProjectName(item),
+      pageOrder: Number(page.pageOrder),
+      pageName: page.pageName || page.name || `Page ${page.pageOrder}`,
+      durationSeconds: Number(page.durationSeconds) || 10,
+    }))
+  );
+}
+
+function getPlaylistOrderFromReply(reply, items) {
+  const mentions = items.map((item) => {
+    const projectName = getPlaylistProjectName(item);
+    const namePosition = reply.toLowerCase().indexOf(projectName.toLowerCase());
+    const idPattern = new RegExp(
+      `\\b(?:project|id)\\s*#?${Number(item.projectId)}\\b`,
+      "i"
+    );
+    const idMatch = idPattern.exec(reply);
+    const bareIdMatch = new RegExp(
+      `\\b${Number(item.projectId)}\\b`
+    ).exec(reply);
+    const position =
+      namePosition >= 0
+        ? namePosition
+        : idMatch
+          ? idMatch.index
+          : bareIdMatch
+            ? bareIdMatch.index
+            : -1;
+    return { item, position, projectName };
+  });
+  if (mentions.some((mention) => mention.position < 0)) return null;
+
+  const positions = mentions.map((mention) => mention.position);
+  if (new Set(positions).size !== positions.length) return null;
+
+  return mentions
+    .sort((left, right) => left.position - right.position)
+    .map((mention) => mention.item);
+}
+
 function extractScheduleDate(value) {
   const datePattern =
     /\b(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{4}|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4})\b/i;
@@ -1304,6 +1363,271 @@ export default function AISupportBubble() {
     ]);
   };
 
+  const finalizePlaylistProposal = (assignment) => {
+    const pageTimings = getPlaylistTimingSummary(assignment.proposal.items);
+    const summary = pageTimings
+      ? `${assignment.summary}\n\nPage timings:\n${pageTimings}`
+      : assignment.summary;
+    const confirmation = { ...assignment, step: "confirm", summary };
+    setPlaylistAssignment(confirmation);
+    setMessages((current) => [
+      ...current,
+      {
+        role: "assistant",
+        content: `Please confirm this Display Manager change:\n${summary}`,
+        confirmation: "display-playlist",
+      },
+    ]);
+  };
+
+  const askPlaylistTimingOrConfirm = (assignment) => {
+    if (getPlaylistPageOptions(assignment.proposal.items).length === 0) {
+      finalizePlaylistProposal(assignment);
+      return;
+    }
+
+    setPlaylistAssignment({ ...assignment, step: "timing_offer" });
+    setMessages((current) => [
+      ...current,
+      {
+        role: "assistant",
+        content: `Here's the playlist I prepared:\n${assignment.summary}\n\nEach page is 10 seconds by default. Would you like to change the timing for any page? Reply yes or no.`,
+      },
+    ]);
+  };
+
+  const handlePlaylistConflictReply = (text) => {
+    const reply = text.trim();
+    if (playlistAssignment.step === "replace_or_add") {
+      if (/\b(?:replace|overwrite|start fresh)\b/i.test(reply)) {
+        askPlaylistTimingOrConfirm({
+          ...playlistAssignment,
+          mode: "assign",
+        });
+        return;
+      }
+      if (/\b(?:add|append|keep existing)\b/i.test(reply)) {
+        const existingIds = new Set(
+          playlistAssignment.playlistConflict.items.map((item) =>
+            Number(item.projectId)
+          )
+        );
+        const combinedItems = [
+          ...playlistAssignment.playlistConflict.items,
+          ...playlistAssignment.proposal.items.filter(
+            (item) => !existingIds.has(Number(item.projectId))
+          ),
+        ];
+        setPlaylistAssignment({
+          ...playlistAssignment,
+          step: "add_order",
+          combinedItems,
+        });
+        setMessages((current) => [
+          ...current,
+          {
+            role: "assistant",
+            content: `What order should the full playlist play in? Include every project once, from first to last. Reply with project names or IDs:\n${combinedItems
+              .map(
+                (item, index) =>
+                  `${index + 1}. ${getPlaylistProjectName(item)} (ID ${item.projectId})`
+              )
+              .join("\n")}`,
+          },
+        ]);
+        return;
+      }
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content:
+            'Would you like to "replace" the current playlist or "add" the new project(s) to it?',
+        },
+      ]);
+      return;
+    }
+
+    if (playlistAssignment.step !== "add_order") return;
+    const orderedItems = getPlaylistOrderFromReply(
+      reply,
+      playlistAssignment.combinedItems
+    );
+    if (!orderedItems) {
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content:
+            "Please list every project exactly once in the order you want, using the names or IDs shown above.",
+        },
+      ]);
+      return;
+    }
+
+    const existingIds = new Set(
+      playlistAssignment.playlistConflict.items.map((item) =>
+        Number(item.projectId)
+      )
+    );
+    const hasNewProjects = orderedItems.some(
+      (item) => !existingIds.has(Number(item.projectId))
+    );
+    const summary = `Display ${playlistAssignment.playlistConflict.displayName} will play:\n${orderedItems
+      .map(
+        (item, index) =>
+          `${index + 1}. ${getPlaylistProjectName(item)}`
+      )
+      .join("\n")}\n\n${
+        hasNewProjects
+          ? "The new project(s) will be added to the existing playlist."
+          : "The requested project(s) were already assigned; no duplicates will be added."
+      }`;
+    askPlaylistTimingOrConfirm({
+      ...playlistAssignment,
+      mode: "update",
+      proposal: {
+        ...playlistAssignment.proposal,
+        items: orderedItems,
+      },
+      summary,
+    });
+  };
+
+  const handlePlaylistTimingReply = (text) => {
+    const reply = text.trim();
+    const finishTiming = /^(?:no|nope|done|finished|that'?s all|that is all)[.!]?$/i.test(
+      reply
+    );
+
+    if (playlistAssignment.step === "timing_offer") {
+      if (finishTiming) {
+        finalizePlaylistProposal(playlistAssignment);
+        return;
+      }
+      if (/^(?:yes|yeah|yep|sure|change|edit)[.!]?$/i.test(reply)) {
+        const pages = getPlaylistPageOptions(
+          playlistAssignment.proposal.items
+        );
+        if (pages.length === 0) {
+          finalizePlaylistProposal(playlistAssignment);
+          return;
+        }
+        setPlaylistAssignment({ ...playlistAssignment, step: "timing_edit" });
+        setMessages((current) => [
+          ...current,
+          {
+            role: "assistant",
+            content: `Which page timing would you like to change? Each page defaults to 10 seconds. Reply with a project, page number, and new duration (for example, "Water Project page 2 to 15 seconds"). You can change multiple pages, then say "done".\n\n${pages
+              .map(
+                (page) =>
+                  `- ${page.projectName}, page ${page.pageOrder} (${page.pageName}): ${page.durationSeconds} seconds`
+              )
+              .join("\n")}`,
+          },
+        ]);
+        return;
+      }
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content:
+            "Would you like to change any page timing? Reply yes or no. Each page defaults to 10 seconds.",
+        },
+      ]);
+      return;
+    }
+
+    if (playlistAssignment.step !== "timing_edit") return;
+    if (finishTiming) {
+      finalizePlaylistProposal(playlistAssignment);
+      return;
+    }
+
+    const pages = getPlaylistPageOptions(playlistAssignment.proposal.items);
+    const normalizedReply = normalizeScheduleChoice(reply);
+    const projectMatches = pages
+      .map((page) => page.projectName)
+      .filter(
+        (name, index, names) =>
+          names.indexOf(name) === index &&
+          normalizedReply.includes(normalizeScheduleChoice(name))
+      )
+      .sort((left, right) => right.length - left.length);
+    const projectName = projectMatches[0];
+    const pageNumber = /\b(?:page|slide)\s*(\d+)\b/i.exec(reply);
+    const requestedDuration =
+      /\b(\d+)\s*(?:seconds?|secs?|s)\b/i.exec(reply);
+
+    if (!projectName || !pageNumber || !requestedDuration) {
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content:
+            "Please include the project name, page number, and new duration in seconds (for example, \"Water Project page 2 to 15 seconds\"). Say \"done\" when finished.",
+        },
+      ]);
+      return;
+    }
+
+    const durationSeconds = Number(requestedDuration[1]);
+    if (!Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > 86400) {
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: "Enter a page duration between 1 and 86400 seconds, or say \"done\".",
+        },
+      ]);
+      return;
+    }
+
+    const pageOrder = Number(pageNumber[1]);
+    const matchedPage = pages.find(
+      (page) =>
+        page.projectName === projectName && page.pageOrder === pageOrder
+    );
+    if (!matchedPage) {
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: `I couldn't find page ${pageOrder} in ${projectName}. Choose a page from the list above, or say "done".`,
+        },
+      ]);
+      return;
+    }
+
+    const updatedItems = playlistAssignment.proposal.items.map((item) =>
+      Number(item.projectId) !== matchedPage.projectId
+        ? item
+        : {
+            ...item,
+            pages: item.pages.map((page) =>
+              Number(page.pageOrder) === pageOrder
+                ? { ...page, durationSeconds }
+                : page
+            ),
+          }
+    );
+    setPlaylistAssignment({
+      ...playlistAssignment,
+      proposal: {
+        ...playlistAssignment.proposal,
+        items: updatedItems,
+      },
+    });
+    setMessages((current) => [
+      ...current,
+      {
+        role: "assistant",
+        content: `Set ${projectName}, page ${pageOrder} to ${durationSeconds} seconds. You can change another page or say "done" to review the playlist.`,
+      },
+    ]);
+  };
+
   const proposePlaylistAssignment = async (request, options = {}) => {
     setPlaylistAssignmentSaving(true);
     try {
@@ -1360,20 +1684,45 @@ export default function AISupportBubble() {
       if (!data.proposal || !Array.isArray(data.proposal.items)) {
         throw new Error("The assistant returned an invalid playlist proposal.");
       }
-      setPlaylistAssignment({
-        step: "confirm",
-        proposal: data.proposal,
+      const proposal = {
+        ...data.proposal,
+        items: data.proposal.items.map((item) => ({
+          ...item,
+          pages: Array.isArray(item.pages)
+            ? item.pages.map((page) => ({
+                ...page,
+                durationSeconds: Number(page.durationSeconds) || 10,
+              }))
+            : [],
+        })),
+      };
+      const assignment = {
+        step: "timing_offer",
+        proposal,
         summary: data.summary,
         mode: data.mode || options.mode,
-      });
-      setMessages((current) => [
-        ...current,
-        {
-          role: "assistant",
-          content: `Please confirm this Display Manager change:\n${data.summary}`,
-          confirmation: "display-playlist",
-        },
-      ]);
+      };
+      if (data.playlistConflict) {
+        setPlaylistAssignment({
+          ...assignment,
+          step: "replace_or_add",
+          playlistConflict: data.playlistConflict,
+        });
+        setMessages((current) => [
+          ...current,
+          {
+            role: "assistant",
+            content: `There is already a playlist on ${data.playlistConflict.displayName}:\n${data.playlistConflict.items
+              .map(
+                (item, index) =>
+                  `${index + 1}. ${getPlaylistProjectName(item)}`
+              )
+              .join("\n")}\n\nWould you like to replace it with the requested project(s), or add the new project(s) to the current playlist?`,
+          },
+        ]);
+      } else {
+        askPlaylistTimingOrConfirm(assignment);
+      }
     } catch (error) {
       setPlaylistAssignment(null);
       setMessages((current) => [
@@ -1534,6 +1883,30 @@ export default function AISupportBubble() {
 
     if (scheduleEdit?.step === "moreChanges") {
       handleAdditionalScheduleEditReply(text);
+      return;
+    }
+
+    if (
+      playlistAssignment?.step === "timing_offer" ||
+      playlistAssignment?.step === "timing_edit"
+    ) {
+      if (/^(?:cancel|stop|never mind)[.!]?$/i.test(text)) {
+        cancelPlaylistAssignment();
+        return;
+      }
+      handlePlaylistTimingReply(text);
+      return;
+    }
+
+    if (
+      playlistAssignment?.step === "replace_or_add" ||
+      playlistAssignment?.step === "add_order"
+    ) {
+      if (/^(?:cancel|stop|never mind)[.!]?$/i.test(text)) {
+        cancelPlaylistAssignment();
+        return;
+      }
+      handlePlaylistConflictReply(text);
       return;
     }
 
@@ -2122,10 +2495,16 @@ export default function AISupportBubble() {
                             ? "Describe the changes you want..."
                             : scheduleEdit?.step === "moreChanges"
                               ? "Add another change or reply no..."
-                              : playlistAssignment?.step === "clarify"
-                                ? playlistAssignment?.step === "edit_request"
-                                  ? "Describe the playlist changes..."
-                                  : "Clarify the display or projects..."
+                                : playlistAssignment?.step === "replace_or_add"
+                                  ? "Reply replace or add..."
+                                  : playlistAssignment?.step === "add_order"
+                                    ? "List every project in playback order..."
+                                    : playlistAssignment?.step === "timing_offer"
+                                      ? "Reply yes or no about page timing..."
+                                      : playlistAssignment?.step === "timing_edit"
+                                        ? "Name a project, page, and duration..."
+                                        : playlistAssignment?.step === "clarify"
+                                          ? "Clarify the display or projects..."
                       : "Ask for help..."
               }
               aria-label="Support message"
