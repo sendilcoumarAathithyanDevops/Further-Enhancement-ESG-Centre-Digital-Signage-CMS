@@ -199,7 +199,13 @@ async function sendWakeMagicPacket(macAddress) {
   });
 }
 
-function registerSchedulerDisplayFeatures({ app, io, db, requireAdmin }) {
+function registerSchedulerDisplayFeatures({
+  app,
+  io,
+  db,
+  requireAdmin,
+  requireProducerOrAdmin,
+}) {
   const agentSocketByMonitor = new Map();
   const commandTimeoutByRequest = new Map();
   const wakeTimeoutByRequest = new Map();
@@ -1029,7 +1035,43 @@ if (result.affectedRows === 0) {
     }
   });
 
-  app.get("/api/admin/schedules", requireAdmin, async (req, res) => {
+  app.get("/api/content-scheduler/monitors", requireProducerOrAdmin, async (req, res) => {
+    try {
+      const [monitors] = await db.query(
+        `SELECT monitor_id, monitor_name, monitor_category, location
+         FROM monitors
+         WHERE monitor_category <> 'default'
+         ORDER BY monitor_name ASC`
+      );
+      return res.json({ success: true, monitors });
+    } catch (error) {
+      console.error("Content scheduler monitors error:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to load displays for content scheduling.",
+      });
+    }
+  });
+
+  app.get("/api/content-scheduler/projects", requireProducerOrAdmin, async (req, res) => {
+    try {
+      const [projects] = await db.query(
+        `SELECT project_id, name, category
+         FROM projects
+         WHERE status = 'published'
+         ORDER BY updated_at DESC`
+      );
+      return res.json({ success: true, projects });
+    } catch (error) {
+      console.error("Content scheduler projects error:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to load published projects for content scheduling.",
+      });
+    }
+  });
+
+  app.get("/api/admin/schedules", requireProducerOrAdmin, async (req, res) => {
     try {
       const conditions = [];
       const parameters = [];
@@ -1268,7 +1310,7 @@ if (result.affectedRows === 0) {
 
   app.post(
     "/api/admin/schedules/:scheduleId/preview",
-    requireAdmin,
+    requireProducerOrAdmin,
     async (req, res) => {
       const scheduleId = positiveInteger(req.params.scheduleId);
       if (!scheduleId) {
@@ -1365,7 +1407,7 @@ if (result.affectedRows === 0) {
     }
   );
 
-  app.post("/api/admin/schedules", requireAdmin, async (req, res) => {
+  app.post("/api/admin/schedules", requireProducerOrAdmin, async (req, res) => {
     const connection = await db.getConnection();
     try {
       await connection.beginTransaction();
@@ -1413,7 +1455,7 @@ if (result.affectedRows === 0) {
     }
   });
 
-  app.put("/api/admin/schedules/:scheduleId", requireAdmin, async (req, res) => {
+  app.put("/api/admin/schedules/:scheduleId", requireProducerOrAdmin, async (req, res) => {
     const scheduleId = positiveInteger(req.params.scheduleId);
     if (!scheduleId) {
       return res.status(400).json({ success: false, message: "Invalid schedule ID." });
@@ -1476,7 +1518,7 @@ if (result.affectedRows === 0) {
 
   app.post(
     "/api/admin/schedules/:scheduleId/cancel",
-    requireAdmin,
+    requireProducerOrAdmin,
     async (req, res) => {
       const scheduleId = positiveInteger(req.params.scheduleId);
       if (!scheduleId) {

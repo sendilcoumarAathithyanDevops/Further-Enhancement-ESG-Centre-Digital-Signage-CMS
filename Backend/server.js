@@ -34,6 +34,7 @@ const {
   findNamedDisplayPlaylistRequest,
   findRequestedDisplayPlaylistTarget,
   findRequestedScheduleDisplay,
+  findRequestedScheduleProject,
   formatUpcomingSchedules,
   hasExplicitDisplayPlaylistOrder,
   isCancellableSchedule,
@@ -385,6 +386,24 @@ function requireAdmin(req, res, next) {
     return res.status(403).json({
       success: false,
       message: "Administrator access is required.",
+    });
+  }
+
+  return next();
+}
+
+function requireProducerOrAdmin(req, res, next) {
+  if (!req.session.user) {
+    return res.status(401).json({
+      success: false,
+      message: "You must be logged in to continue.",
+    });
+  }
+
+  if (!["producer", "admin"].includes(req.session.user.role)) {
+    return res.status(403).json({
+      success: false,
+      message: "Producer or administrator access is required.",
     });
   }
 
@@ -1323,20 +1342,9 @@ app.get("/check-auth", (req, res) => {
 
 app.post(
   "/ai-support/schedules/:scheduleId/propose-edit",
+  requireProducerOrAdmin,
   async (req, res) => {
-    const user = req.session?.user;
-    if (!user) {
-      return res.status(401).json({
-        success: false,
-        message: "Authentication required.",
-      });
-    }
-    if (user.role !== "admin") {
-      return res.status(403).json({
-        success: false,
-        message: "Only administrators can edit content schedules.",
-      });
-    }
+    const user = req.session.user;
 
     const scheduleId = Number.parseInt(req.params.scheduleId, 10);
     const changeRequest =
@@ -1432,9 +1440,61 @@ app.post(
           payload: currentInput,
         });
       }
-      const explicitChanges = requestedDisplay.display
-        ? { monitorId: requestedDisplay.display.monitor_id }
-        : {};
+      const targetDisplay =
+        requestedDisplay.display ||
+        displayRows.find(
+            (display) =>
+              Number(display.monitor_id) === Number(schedule.monitor_id)
+        );
+      const compatibleProjects = projectRows.filter(
+        (project) =>
+            targetDisplay &&
+            isProjectCategoryAssignable(
+              project.category,
+              targetDisplay.monitor_category
+            )
+      );
+      const requestedProject = findRequestedScheduleProject(
+        changeRequest,
+        compatibleProjects
+      );
+      if (requestedProject.requested && !requestedProject.project) {
+        const options = requestedProject.matches.length
+            ? requestedProject.matches
+            : compatibleProjects;
+        const projectOptions = options
+            .slice(0, 20)
+            .map((project) => `${project.name} (ID ${project.project_id})`)
+            .join(", ");
+        return res.json({
+            success: true,
+            clarification: requestedProject.matches.length
+              ? `I found multiple compatible projects with that name. Choose one: ${projectOptions}.`
+              : `I couldn't match that published project to ${targetDisplay?.monitor_name || "this display"}. Choose a compatible project: ${projectOptions || "there are no published projects available for this display"}.`,
+            payload: currentInput,
+        });
+      }
+      const explicitChanges = {
+        ...(requestedDisplay.display
+            ? { monitorId: requestedDisplay.display.monitor_id }
+            : {}),
+        ...(requestedProject.project
+            ? { projectId: requestedProject.project.project_id }
+            : {}),
+      };
+      const hasOtherScheduleFieldRequest =
+        requestedDisplay.display ||
+        /\b(?:start|end|date|time|repeat|weekly|weekdays?|weekends?|notes?)\b/i.test(
+            changeRequest
+        );
+      if (requestedProject.project && !hasOtherScheduleFieldRequest) {
+        return res.json({
+            success: true,
+            payload: { ...currentInput, ...explicitChanges },
+            appliedChanges: explicitChanges,
+        });
+      }
+
       const ollamaUrl = process.env.OLLAMA_URL || "http://localhost:11434";
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 120000);
@@ -1460,7 +1520,7 @@ app.post(
                   "\nDisplays: " +
                   JSON.stringify(displayRows) +
                   "\nPublished projects: " +
-                  JSON.stringify(projectRows),
+                  JSON.stringify(compatibleProjects),
               },
               { role: "user", content: changeRequest },
             ],
@@ -1686,7 +1746,7 @@ app.post("/ai-support/display-playlists/propose", async (req, res) => {
               displayName: display.monitor_name,
               items: currentItems,
             },
-            clarification: `Which project would you like to remove from ${display.monitor_name}?\n${currentItems
+            clarification: `Which project or projects would you like to remove from ${display.monitor_name}? You can name more than one.\n${currentItems
               .map((item, index) => `${index + 1}. ${item.name}`)
               .join("\n")}`,
             clarificationType: "playlist_remove_target",
@@ -1782,7 +1842,7 @@ app.post("/ai-support/display-playlists/propose", async (req, res) => {
           success: true,
           action: "remove",
           clarification:
-            "I couldn't match that to a project on this display. Please give the exact project name to remove.",
+            "I couldn't match that to a project on this display. Please give the exact name of each project you want to remove.",
           clarificationType: "playlist_remove_target",
         });
       }
@@ -2149,54 +2209,40 @@ app.post("/ai-support/chat", async (req, res) => {
   }
 
   if (isScheduleEditRequest(latestUserMessage)) {
-    if (user.role !== "admin") {
-    return res.status(403).json({
-      success: false,
-      message: "Only administrators can edit content schedules.",
-    });
-    }
-
     try {
-    const rows = await loadUpcomingSchedules(db);
-    const result = formatUpcomingSchedules(
-      rows.filter((row) => row.status === "scheduled"),
-      req.body.timeZone
-    );
-    const schedules = result.schedules;
-    const message = schedules.length
-      ? `Which upcoming schedule do you want to edit? Reply with its list number or # followed by its schedule ID:\n${schedules
-          .map(
-            (schedule, index) =>
-              `${index + 1}. ID ${schedule.scheduleId} - ${schedule.project} on ${schedule.display}: ${schedule.start} to ${schedule.end}${schedule.repeatDays.length ? ` (weekly on ${schedule.repeatDays.join(", ")})` : ""}`
-          )
-          .join("\n")}`
-      : "There are no upcoming schedules available to edit.";
-    return res.json({
-      success: true,
-      message,
-      tool: {
-        name: "schedule_edit_options",
-        label: "Schedule editing",
-      },
-      data: { schedules },
-    });
+      const rows = await loadUpcomingSchedules(db);
+      const result = formatUpcomingSchedules(
+        rows.filter((row) => row.status === "scheduled"),
+        req.body.timeZone
+      );
+      const schedules = result.schedules;
+      const message = schedules.length
+        ? `Which upcoming schedule do you want to edit? Reply with its list number or # followed by its schedule ID:\n${schedules
+            .map(
+              (schedule, index) =>
+                `${index + 1}. ID ${schedule.scheduleId} - ${schedule.project} on ${schedule.display}: ${schedule.start} to ${schedule.end}${schedule.repeatDays.length ? ` (weekly on ${schedule.repeatDays.join(", ")})` : ""}`
+            )
+            .join("\n")}`
+        : "There are no upcoming schedules available to edit.";
+      return res.json({
+        success: true,
+        message,
+        tool: {
+          name: "schedule_edit_options",
+          label: "Schedule editing",
+        },
+        data: { schedules },
+      });
     } catch (error) {
-    console.error("AI schedule edit lookup error:", error);
-    return res.status(500).json({
-      success: false,
-      message: "Unable to retrieve schedules for editing right now.",
-    });
+      console.error("AI schedule edit lookup error:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to retrieve schedules for editing right now.",
+      });
     }
   }
 
   if (isScheduleCancellationRequest(latestUserMessage)) {
-    if (user.role !== "admin") {
-      return res.status(403).json({
-        success: false,
-        message: "Only administrators can cancel content schedules.",
-      });
-    }
-
     try {
       const rows = await loadUpcomingSchedules(db);
       const cancellableRows = rows.filter(isCancellableSchedule);
@@ -2402,7 +2448,7 @@ app.post("/ai-support/chat", async (req, res) => {
         messages: [
           {
             role: "system",
-            content: `You are the support assistant embedded in the CMS. The signed-in user's role is ${user.role}. Give concise, helpful guidance for producers and administrators. Do not make a blanket claim that you cannot access the CMS account; describe only the specific CMS data and actions available in this chat. Use server-provided schedule results when present. Display status and dashboard data are administrator-only and must come from the server-provided results; do not invent live data. The chat can draft signage content and ESG copy, but it does not save or publish that content. For schedule requests, help prepare a practical plan and ask for missing project, display, timeframe, or cadence details; do not claim a schedule has been saved. Administrators can enter approved plans in Content Scheduler, while producers may need an administrator to save them. Assigning projects to displays changes the Display Manager playlist; it is not creating a schedule and must never be redirected to Content Scheduler. Display playlist assignments, schedule edits, and schedule cancellations are available only to administrators through their explicit confirmation flows. AI Support can generate a reusable template through its explicit confirmation flow; when asked, help collect the template type and requirements rather than saying you cannot create one. Offer Environmental project, Community or social impact, Governance or policy, Event announcement, or Video presentation as template types. Format responses using readable Markdown with headings, **bold**, *italic*, <u>underlined</u> text, lists, and paragraphs. Do not wrap the whole answer in a code block. Other delete operations are not available through this assistant; never claim to delete or offer a delete action.`,
+            content: `You are the support assistant embedded in the CMS. The signed-in user's role is ${user.role}. Give concise, helpful guidance for producers and administrators. Do not make a blanket claim that you cannot access the CMS account; describe only the specific CMS data and actions available in this chat. Use server-provided schedule results when present. Display status and dashboard data are administrator-only and must come from the server-provided results; do not invent live data. The chat can draft signage content and ESG copy, but it does not save or publish that content. For schedule requests, help prepare a practical plan and ask for missing project, display, timeframe, or cadence details; do not claim a schedule has been saved. Producers and administrators can create, edit, or cancel schedules through AI Support or Content Scheduler; only administrators can delete schedules. Schedule edits and cancellations require explicit confirmation. Assigning projects to displays changes the Display Manager playlist; it is not creating a schedule and must never be redirected to Content Scheduler. Display playlist assignments are available only to administrators through their explicit confirmation flows. AI Support can generate a reusable template through its explicit confirmation flow; when asked, help collect the template type and requirements rather than saying you cannot create one. Offer Environmental project, Community or social impact, Governance or policy, Event announcement, or Video presentation as template types. Format responses using readable Markdown with headings, **bold**, *italic*, <u>underlined</u> text, lists, and paragraphs. Do not wrap the whole answer in a code block. Other delete operations are not available through this assistant; never claim to delete or offer a delete action.`,
           },
           ...(dashboardContext
             ? [{ role: "system", content: dashboardContext }]
@@ -6307,7 +6353,7 @@ app.delete("/api/canvases/:canvasId/collaborators/:userId", requireProjectAccess
 });
 // ===== End collaborator feature =====
 
-registerSchedulerDisplayFeatures({ app, io, db, requireAdmin });
+registerSchedulerDisplayFeatures({ app, io, db, requireAdmin, requireProducerOrAdmin });
 
 app.get("/api/database/status", requireAdmin, (req, res) => {
   res.json({

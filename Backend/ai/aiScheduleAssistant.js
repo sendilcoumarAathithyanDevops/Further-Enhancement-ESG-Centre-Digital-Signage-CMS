@@ -29,7 +29,9 @@ function isScheduleEditRequest(message) {
 }
 
 function normalizeDisplayPlaylistIntent(message) {
-  return String(message || "").replace(/[^a-z0-9]+/gi, " ");
+  return String(message || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ");
 }
 
 function isDisplayPlaylistAssignmentRequest(message) {
@@ -305,6 +307,48 @@ function findRequestedScheduleDisplay(message, displays) {
   };
 }
 
+function findRequestedScheduleProject(message, projects) {
+  const request = String(message || "");
+  const projectChangeRequests = Array.from(
+    request.matchAll(
+      /\b(?:change|switch|update|replace|set|use)\b[\s\S]{0,60}\bproject\b[\s\S]{0,40}\b(?:to|as|with)\b/gi
+    )
+  );
+  if (projectChangeRequests.length === 0) {
+    return { requested: false, project: null, matches: [] };
+  }
+
+  const latestRequest = projectChangeRequests[projectChangeRequests.length - 1];
+  const requestedName = request
+    .slice(latestRequest.index + latestRequest[0].length)
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  const namedMatches = projects
+    .filter((project) => {
+      const name = String(project.name || "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "");
+      return name && requestedName.includes(name);
+    })
+    .map((project) => ({
+      project,
+      nameLength: String(project.name || "").replace(/[^a-z0-9]/gi, "").length,
+    }));
+  const longestMatchLength = Math.max(
+    0,
+    ...namedMatches.map((match) => match.nameLength)
+  );
+  const matches = namedMatches
+    .filter((match) => match.nameLength === longestMatchLength)
+    .map((match) => match.project);
+
+  return {
+    requested: true,
+    project: matches.length === 1 ? matches[0] : null,
+    matches,
+  };
+}
+
 function isCancellableSchedule(schedule) {
   return (
     schedule.status === "scheduled" ||
@@ -400,6 +444,7 @@ module.exports = {
   findNamedDisplayPlaylistRequest,
   findRequestedDisplayPlaylistTarget,
   findRequestedScheduleDisplay,
+  findRequestedScheduleProject,
   hasExplicitDisplayPlaylistOrder,
   isCancellableSchedule,
   isDisplayPlaylistAssignmentRequest,

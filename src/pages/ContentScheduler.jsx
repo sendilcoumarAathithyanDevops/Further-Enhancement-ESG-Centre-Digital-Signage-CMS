@@ -139,7 +139,7 @@ async function apiRequest(path, options = {}) {
   return data;
 }
 
-function ContentScheduler() {
+function ContentScheduler({ isAdmin = false }) {
   const [schedules, setSchedules] = useState([]);
   const [monitors, setMonitors] = useState([]);
   const [projects, setProjects] = useState([]);
@@ -162,12 +162,12 @@ function ContentScheduler() {
     try {
       const [scheduleData, monitorData, projectData] = await Promise.all([
         apiRequest("/api/admin/schedules"),
-        apiRequest("/api/admin/scheduler/monitors"),
-        apiRequest("/api/projects"),
+        apiRequest("/api/content-scheduler/monitors"),
+        apiRequest("/api/content-scheduler/projects"),
       ]);
       setSchedules(Array.isArray(scheduleData.schedules) ? scheduleData.schedules : []);
       setMonitors(Array.isArray(monitorData.monitors) ? monitorData.monitors : []);
-      setProjects(Array.isArray(projectData) ? projectData : []);
+      setProjects(Array.isArray(projectData.projects) ? projectData.projects : []);
     } catch (requestError) {
       console.error("Unable to load content schedules:", requestError);
       setError(requestError.message || "Unable to load content schedules.");
@@ -544,7 +544,7 @@ function ContentScheduler() {
                             <FiXCircle />
                           </button>
                         )}
-                        {schedule.status !== "active" && (
+                        {isAdmin && schedule.status !== "active" && (
                           <button
                             type="button"
                             className="content-scheduler-row-actions__danger"
@@ -599,14 +599,19 @@ function ContentScheduler() {
                 <select
                   required
                   value={form.monitorId}
+                  disabled={!monitors.length}
                   onChange={(event) =>
                     setForm({ ...form, monitorId: event.target.value, projectId: "" })
                   }
                 >
-                  <option value="">Choose a display</option>
+                  <option value="">
+                    {monitors.length ? "Choose a display" : "No schedulable displays available"}
+                  </option>
                   {monitors.map((monitor) => (
                     <option key={monitor.monitor_id} value={monitor.monitor_id}>
-                      {monitor.monitor_name} · {CATEGORY_LABELS[monitor.monitor_category] || monitor.monitor_category}
+                      {monitor.monitor_name}
+                      {monitor.location ? ` · ${monitor.location}` : ""}
+                      {` · ${CATEGORY_LABELS[monitor.monitor_category] || monitor.monitor_category}`}
                     </option>
                   ))}
                 </select>

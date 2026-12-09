@@ -663,26 +663,14 @@ export default function AISupportBubble() {
     Boolean(pendingTemplateUse);
 
   const startScheduleFlow = async () => {
-    if (getStoredUserRole() !== "admin") {
-      setMessages((current) => [
-        ...current,
-        {
-          role: "assistant",
-          content:
-            "Only administrators can create content schedules. Please ask an administrator to create this schedule.",
-        },
-      ]);
-      return;
-    }
-
     setScheduleLoading(true);
     try {
       const [monitorResponse, projectResponse] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/admin/scheduler/monitors`, {
+        fetch(`${API_BASE_URL}/api/content-scheduler/monitors`, {
           credentials: "include",
           headers: { Accept: "application/json" },
         }),
-        fetch(`${API_BASE_URL}/api/projects`, {
+        fetch(`${API_BASE_URL}/api/content-scheduler/projects`, {
           credentials: "include",
           headers: { Accept: "application/json" },
         }),
@@ -699,7 +687,9 @@ export default function AISupportBubble() {
       const monitors = Array.isArray(monitorData.monitors)
         ? monitorData.monitors
         : [];
-      const projects = Array.isArray(projectData) ? projectData : [];
+      const projects = Array.isArray(projectData.projects)
+        ? projectData.projects
+        : [];
       if (monitors.length === 0 || projects.length === 0) {
         setMessages((current) => [
           ...current,

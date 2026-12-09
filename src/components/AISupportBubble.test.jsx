@@ -173,7 +173,7 @@ describe("AI support chat", () => {
   });
 
   it("requires schedule selection and confirmation before cancelling", async () => {
-    localStorage.setItem("user", JSON.stringify({ role: "admin" }));
+    localStorage.setItem("user", JSON.stringify({ role: "producer" }));
     global.fetch = jest.fn((url) => {
       if (url.endsWith("/ai-support/chat")) {
         return Promise.resolve({
@@ -263,7 +263,7 @@ describe("AI support chat", () => {
   });
 
   it("collects multiple valid changes before asking for confirmation", async () => {
-    localStorage.setItem("user", JSON.stringify({ role: "admin" }));
+    localStorage.setItem("user", JSON.stringify({ role: "producer" }));
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const originalStartAt = "2026-12-12T02:00:00.000Z";
     const originalEndAt = "2026-12-12T04:00:00.000Z";
@@ -1311,7 +1311,7 @@ describe("AI support chat", () => {
   it("collects missing schedule details in chat and creates a weekly schedule", async () => {
     localStorage.setItem("user", JSON.stringify({ role: "admin" }));
     global.fetch = jest.fn((url, options = {}) => {
-      if (url.endsWith("/api/admin/scheduler/monitors")) {
+      if (url.endsWith("/api/content-scheduler/monitors")) {
         return Promise.resolve({
           ok: true,
           json: async () => ({
@@ -1325,16 +1325,17 @@ describe("AI support chat", () => {
           }),
         });
       }
-      if (url.endsWith("/api/projects")) {
+      if (url.endsWith("/api/content-scheduler/projects")) {
         return Promise.resolve({
           ok: true,
-          json: async () => [
-            {
+          json: async () => ({
+            success: true,
+            projects: [{
               project_id: 7,
               name: "Water Conservation",
               category: "environmental",
-            },
-          ],
+            }],
+          }),
         });
       }
       return Promise.resolve({
@@ -1402,9 +1403,9 @@ describe("AI support chat", () => {
   });
 
   it("creates a one-time schedule from local chat date and time answers", async () => {
-    localStorage.setItem("user", JSON.stringify({ role: "admin" }));
+    localStorage.setItem("user", JSON.stringify({ role: "producer" }));
     global.fetch = jest.fn((url) => {
-      if (url.endsWith("/api/admin/scheduler/monitors")) {
+      if (url.endsWith("/api/content-scheduler/monitors")) {
         return Promise.resolve({
           ok: true,
           json: async () => ({
@@ -1418,16 +1419,17 @@ describe("AI support chat", () => {
           }),
         });
       }
-      if (url.endsWith("/api/projects")) {
+      if (url.endsWith("/api/content-scheduler/projects")) {
         return Promise.resolve({
           ok: true,
-          json: async () => [
-            {
+          json: async () => ({
+            success: true,
+            projects: [{
               project_id: 7,
               name: "Water Conservation",
               category: "environmental",
-            },
-          ],
+            }],
+          }),
         });
       }
       return Promise.resolve({
@@ -1471,19 +1473,6 @@ describe("AI support chat", () => {
         endAt: new Date("2030-12-12T11:00").toISOString(),
       })
     );
-  });
-
-  it("keeps schedule creation restricted to administrators", () => {
-    localStorage.setItem("user", JSON.stringify({ role: "producer" }));
-    global.fetch = jest.fn();
-    render(<AISupportBubble />);
-    fireEvent.click(screen.getByRole("button", { name: "Open AI support chat" }));
-    fireEvent.click(screen.getByRole("button", { name: "Make a schedule" }));
-
-    expect(
-      screen.getByText(/Only administrators can create content schedules/)
-    ).toBeInTheDocument();
-    expect(global.fetch).not.toHaveBeenCalled();
   });
 
   it("prefills a contextual follow-up after the assistant replies", async () => {

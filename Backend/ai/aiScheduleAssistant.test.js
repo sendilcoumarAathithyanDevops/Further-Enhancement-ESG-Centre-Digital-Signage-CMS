@@ -4,6 +4,7 @@ const {
   findNamedDisplayPlaylistRequest,
   findRequestedDisplayPlaylistTarget,
   findRequestedScheduleDisplay,
+  findRequestedScheduleProject,
   formatUpcomingSchedules,
   hasExplicitDisplayPlaylistOrder,
   isCancellableSchedule,
@@ -52,6 +53,32 @@ test("resolves an explicitly requested display by its full name", () => {
   );
   assert.equal(
     findRequestedScheduleDisplay("Change the project to Governance", displays)
+      .requested,
+    false
+  );
+});
+
+test("resolves an explicitly requested schedule project by its full name", () => {
+  const projects = [
+    { project_id: 11, name: "Climate Risk" },
+    { project_id: 12, name: "Climate Risk Adaptation" },
+    { project_id: 13, name: "Water Resilience" },
+  ];
+
+  assert.equal(
+    findRequestedScheduleProject("Change the project to Climate Risk", projects)
+      .project.project_id,
+    11
+  );
+  assert.equal(
+    findRequestedScheduleProject(
+      "Change the project to Climate Risk Adaptation",
+      projects
+    ).project.project_id,
+    12
+  );
+  assert.equal(
+    findRequestedScheduleProject("Change the display to Lobby", projects)
       .requested,
     false
   );
@@ -157,6 +184,22 @@ test("resolves only the named playlist removal target", () => {
   assert.deepEqual(
     resolvePlaylistRemoval("remove it", playlist, false),
     { projectIds: [] }
+  );
+});
+
+test("resolves multiple playlist removals without regard to project-name case", () => {
+  const playlist = [
+    { projectId: 22, name: "Testing 2" },
+    { projectId: 11, name: "Climate Risk" },
+    { projectId: 12, name: "Water Resilience" },
+  ];
+
+  assert.deepEqual(
+    resolvePlaylistRemoval(
+      "remove climate risk and WATER RESILIENCE from Environmental Monitor 4",
+      playlist
+    ),
+    { projectIds: [11, 12] }
   );
 });
 
