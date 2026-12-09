@@ -341,6 +341,11 @@ html[data-theme="dark"] .main-content .scheduler-page :is(
   background: #e3f8eb;
 }
 
+.scheduler-state--updating {
+  color: #1d4e89;
+  background: #e6f2ff;
+}
+
 .scheduler-state--offline,
 .scheduler-state--sleeping {
   color: #5d6571;

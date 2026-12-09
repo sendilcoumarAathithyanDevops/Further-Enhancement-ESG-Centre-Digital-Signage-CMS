@@ -2,6 +2,8 @@
 
 This version includes the administrator **Display Scheduler**, Windows **Display Agent**, remote kiosk Chrome control, Windows sleep, and experimental Wake-on-WLAN.
 
+The Windows Display Agent reports suspend events so sleeping laptops appear as **Asleep** rather than **Offline** in display status views. Restart the Display Agent after updating it.
+
 Start with:
 
 - `SCHEDULER_SLEEP_WAKE_NOTES.md`

@@ -640,7 +640,7 @@ function DisplayManager() {
 
                                     <td>
                                         <span className={`dm-status ${display.status}`}>
-                                            {display.status}
+                                            {display.status === "sleeping" ? "Asleep" : display.status}
                                         </span>
                                     </td>
 

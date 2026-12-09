@@ -612,6 +612,41 @@ if (result.affectedRows === 0) {
       }
     });
 
+    socket.on("agent-sleeping", async (acknowledge) => {
+      const acknowledgeResult =
+        typeof acknowledge === "function" ? acknowledge : () => {};
+      if (!socket.isDisplayAgent || !socket.agentMonitorId) {
+        acknowledgeResult({
+          success: false,
+          message: "The display agent is not authenticated.",
+        });
+        return;
+      }
+
+      try {
+        await db.query(
+          `UPDATE monitors
+           SET status = 'sleeping',
+               last_connected_at = UTC_TIMESTAMP(),
+               last_heartbeat_at = UTC_TIMESTAMP()
+           WHERE monitor_id = ?`,
+          [socket.agentMonitorId]
+        );
+        io.emit("monitor-status-updated", {
+          monitorId: socket.agentMonitorId,
+          status: "sleeping",
+          lastHeartbeatAt: new Date().toISOString(),
+        });
+        acknowledgeResult({ success: true });
+      } catch (error) {
+        console.error("Unable to record Windows suspend event:", error);
+        acknowledgeResult({
+          success: false,
+          message: "Unable to record the display sleep status.",
+        });
+      }
+    });
+
     Object.entries(COMMAND_EVENT_NAMES).forEach(([status, eventName]) => {
       socket.on(eventName, async (payload = {}) => {
         if (!socket.isDisplayAgent || !socket.agentMonitorId) return;
@@ -641,12 +676,12 @@ if (result.affectedRows === 0) {
               commandRows[0]?.command_type === "sleep_pc"
             ) {
               await db.query(
-                `UPDATE monitors SET status = 'offline' WHERE monitor_id = ?`,
+                `UPDATE monitors SET status = 'sleeping' WHERE monitor_id = ?`,
                 [socket.agentMonitorId]
               );
               io.emit("monitor-status-updated", {
                 monitorId: socket.agentMonitorId,
-                status: "offline",
+                status: "sleeping",
               });
             }
 
@@ -2025,8 +2060,11 @@ if (result.affectedRows === 0) {
         const placeholders = ids.map(() => "?").join(",");
         await db.query(
           `UPDATE monitors SET status = 'offline'
-           WHERE monitor_id IN (${placeholders})`,
-          ids
+           WHERE monitor_id IN (${placeholders})
+             AND status IN ('online', 'updating')
+             AND is_paired = TRUE
+             AND (last_heartbeat_at IS NULL OR last_heartbeat_at < ?)`,
+          [...ids, cutoff]
         );
         for (const monitorId of ids) {
           agentSocketByMonitor.delete(monitorId);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { io } from "socket.io-client";
+import { getDisplayState } from "../utils/displayStatus";
 import {
   FiCheckCircle,
   FiClock,
@@ -117,18 +118,6 @@ function commandLabel(commandType) {
   return String(commandType || "")
     .replaceAll("_", " ")
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
-function displayState(monitor) {
-  const command = monitor.latest_command;
-  if (monitor.status === "online") return "online";
-  if (command?.command_type === "wake_pc" && command.status === "waiting_for_reconnect") {
-    return "waking";
-  }
-  if (command?.command_type === "sleep_pc" && ["sent", "acknowledged", "completed"].includes(command.status)) {
-    return "sleeping";
-  }
-  return "offline";
 }
 
 function daysText(days = []) {
@@ -636,7 +625,7 @@ function Scheduler() {
             ) : (
               <div className="scheduler-display-grid">
                 {group.monitors.map((monitor) => {
-                  const state = displayState(monitor);
+                  const state = getDisplayState(monitor);
                   const online = monitor.status === "online";
                   const canWake = Boolean(
                     monitor.is_paired &&
@@ -651,7 +640,9 @@ function Scheduler() {
                           <h3>{monitor.monitor_name}</h3>
                           <p>{categoryLabel(monitor.monitor_category)} Display</p>
                         </div>
-                        <span className={`scheduler-state scheduler-state--${state}`}>{state}</span>
+                        <span className={`scheduler-state scheduler-state--${state}`}>
+                          {state === "sleeping" ? "Asleep" : state}
+                        </span>
                       </div>
 
                       <div className="scheduler-card-grid">

@@ -4,10 +4,12 @@ const path = require("path");
 const dgram = require("dgram");
 const { spawn, execFile, execFileSync } = require("child_process");
 const { io } = require("socket.io-client");
+const { createInterface } = require("readline");
 
 const CONFIG_PATH = path.join(__dirname, "config.json");
 const PROFILE_PATH = path.join(__dirname, ".chrome-kiosk-profile");
 const SLEEP_HELPER_PATH = path.join(__dirname, "sleep-helper.ps1");
+const POWER_STATE_MONITOR_PATH = path.join(__dirname, "power-state-monitor.ps1");
 const WAKE_SCREEN_HELPER_PATH = path.join(__dirname, "wake-screen-helper.ps1");
 const AGENT_VERSION = "1.2.1";
 const DISCOVERY_APP_NAME = "RP_ESG_CMS";
@@ -27,6 +29,7 @@ let browserStatus = "stopped";
 let displayPath = "";
 let heartbeatTimer = null;
 let discoverySocket = null;
+let powerStateMonitor = null;
 let reconnectingToDiscoveredServer = false;
 let wakeScreenInFlight = false;
 let lastWakeScreenRunAt = 0;
@@ -401,6 +404,65 @@ function requestWindowsSleep() {
   return "Windows sleep helper started. Watch the display PC to confirm physical sleep.";
 }
 
+function startPowerStateMonitor() {
+  if (process.platform !== "win32") return;
+
+  powerStateMonitor = spawn(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      POWER_STATE_MONITOR_PATH,
+    ],
+    {
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    }
+  );
+
+  const output = createInterface({ input: powerStateMonitor.stdout });
+  output.on("line", (line) => {
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch (error) {
+      console.error("[POWER] Invalid power event from Windows:", error.message);
+      return;
+    }
+
+    if (event.state !== "sleeping") return;
+    if (!socket?.connected) {
+      console.warn("[POWER] Windows is suspending while the server is disconnected.");
+      return;
+    }
+
+    socket.emit("agent-sleeping", (result = {}) => {
+      if (!result.success) {
+        console.error("[POWER] Server did not record the sleep event:", result.message);
+        return;
+      }
+      console.log("[POWER] Server recorded Windows suspend.");
+    });
+  });
+
+  powerStateMonitor.stderr?.on("data", (chunk) => {
+    const outputText = chunk.toString().trim();
+    if (outputText) console.error("[POWER] Windows event monitor:", outputText);
+  });
+  powerStateMonitor.on("error", (error) => {
+    console.error("[POWER] Could not start Windows event monitor:", error.message);
+  });
+  powerStateMonitor.on("exit", (code, signal) => {
+    if (powerStateMonitor) {
+      console.error("[POWER] Windows event monitor exited.", { code, signal });
+      powerStateMonitor = null;
+    }
+  });
+}
+
 async function stopSignage() {
   await stopBrowser();
   return "Kiosk browser closed. The PC and Display Agent remain online.";
@@ -645,10 +707,13 @@ function connectSocket() {
 function start() {
   config = readConfig();
   displayPath = config.displayPath || "";
+  startPowerStateMonitor();
   connectSocket();
 
   const stop = async () => {
     clearInterval(heartbeatTimer);
+    powerStateMonitor?.kill();
+    powerStateMonitor = null;
     closeSocket();
     if (discoverySocket) {
       try { discoverySocket.close(); } catch {}
