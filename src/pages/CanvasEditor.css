@@ -429,6 +429,18 @@
   padding: 70px 30px 30px;
 }
 
+.preview-modal .canvas-preview-page {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #1f2937;
+  color: #f9fafb;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
 .preview-close {
   position: absolute;
   right: 20px;
@@ -485,6 +497,51 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.preview-page-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 8px;
+  color: #1f2937;
+  background: #f3f6f4;
+  border: 1px solid #dce5e1;
+  border-radius: 10px;
+}
+
+.preview-page-navigation button {
+  min-width: 90px;
+  padding: 8px 12px;
+  color: #ffffff;
+  background: #21634d;
+  border: 0;
+  border-radius: 8px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.preview-page-navigation button:hover:not(:disabled) {
+  background: #184b3b;
+}
+
+.preview-page-navigation button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.preview-page-navigation button:focus-visible {
+  outline: 3px solid rgba(33, 99, 77, 0.3);
+  outline-offset: 2px;
+}
+
+.preview-page-navigation span {
+  min-width: 90px;
+  color: #1f2937;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
 }
 
 .button-back {

@@ -113,7 +113,7 @@ function categoryLabel(value) {
 }
 
 function commandLabel(commandType) {
-  if (commandType === "display_off") return "Projector Off";
+  if (commandType === "display_off") return "Display Off";
   if (commandType === "display_on") return "Projector On";
   return String(commandType || "")
     .replaceAll("_", " ")

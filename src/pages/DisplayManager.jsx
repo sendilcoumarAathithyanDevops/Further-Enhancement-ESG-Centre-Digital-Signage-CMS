@@ -6,7 +6,12 @@ import {
     FiGlobe,
     FiUsers,
     FiShield,
+    FiMenu,
 } from "react-icons/fi";
+import {
+    buildPlaylistPages,
+    getDurationWarning,
+} from "../utils/playlistPageDurations";
 
 function SummaryCard({ icon, label, value, helper, tone }) {
     return (
@@ -26,6 +31,33 @@ function SummaryCard({ icon, label, value, helper, tone }) {
     );
 }
 
+function formatPlaylistDuration(totalSeconds) {
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+
+    if (hours > 0) {
+        return `${hours} hr ${minutes} min ${seconds} sec`;
+    }
+    if (minutes > 0) {
+        return `${minutes} min ${seconds} sec`;
+    }
+    return `${seconds} sec`;
+}
+
+async function loadProjectPages(projectId) {
+    const response = await fetch(`http://localhost:5000/api/canvases/${projectId}`, {
+        credentials: "include",
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success || !Array.isArray(data.project?.pages)) {
+        throw new Error(data.message || "Unable to load project pages.");
+    }
+
+    return data.project.pages;
+}
+
 function DisplayManager() {
     const [displays, setDisplays] = useState([]);
     const [selectedCategory, setSelectedCategory] = useState("environmental");
@@ -37,6 +69,11 @@ function DisplayManager() {
     const [availableProjects, setAvailableProjects] = useState([]);
     const [playlistItems, setPlaylistItems] = useState([]);
     const [playlistLoading, setPlaylistLoading] = useState(false);
+    const [durationResolutionLoading, setDurationResolutionLoading] = useState(false);
+    const [playlistDurationWarnings, setPlaylistDurationWarnings] = useState([]);
+    const [playlistStep, setPlaylistStep] = useState(1);
+    const [draggedPlaylistProjectId, setDraggedPlaylistProjectId] = useState(null);
+    const [playlistDropTarget, setPlaylistDropTarget] = useState(null);
     const [fallbackProjects, setFallbackProjects] = useState([]);
     const [fallbackProjectId, setFallbackProjectId] = useState("");
     const [fallbackSettingsLoading, setFallbackSettingsLoading] = useState(true);
@@ -44,6 +81,18 @@ function DisplayManager() {
     const [fallbackError, setFallbackError] = useState("");
     const [fallbackWarning, setFallbackWarning] = useState("");
     const [fallbackSuccess, setFallbackSuccess] = useState("");
+
+    const totalPlaylistSeconds = playlistItems.reduce(
+        (total, item) =>
+            total +
+            item.pages.reduce((projectTotal, page) => {
+                const duration = Number(page.durationSeconds);
+                return projectTotal + (
+                    Number.isFinite(duration) && duration > 0 ? duration : 0
+                );
+            }, 0),
+        0
+    );
 
     const loadDisplays = async (showLoading = true) => {
     try {
@@ -209,8 +258,10 @@ function DisplayManager() {
     const openPlaylistManager = async (monitor) => {
         try {
             setSelectedMonitor(monitor);
+            setPlaylistStep(1);
             setAvailableProjects([]);
             setPlaylistItems([]);
+            setPlaylistDurationWarnings([]);
             setPlaylistLoading(true);
 
             const projectsRes = await fetch(
@@ -238,20 +289,40 @@ function DisplayManager() {
             }
 
             if (playlistData.success) {
-                setPlaylistItems(
-                    playlistData.playlist.map((item) => ({
-                        projectId: Number(item.project_id),
-                        projectName: item.name,
-                        displayOrder: item.display_order,
-
-                        pages: item.pages.map((page) => ({
+                const warnings = [];
+                const resolvedItems = await Promise.all(
+                    playlistData.playlist.map(async (item) => {
+                        const savedPages = item.pages.map((page) => ({
                             canvasId: page.canvas_id,
                             pageOrder: page.page_order,
                             durationSeconds: page.duration_seconds || 10,
                             name: page.name,
-                        })),
-                    }))
+                        }));
+                        let pages = savedPages;
+
+                        try {
+                            const projectPages = await loadProjectPages(item.project_id);
+                            pages = await buildPlaylistPages(projectPages, savedPages);
+                            const warning = getDurationWarning(item.name, pages);
+                            if (warning) warnings.push(warning);
+                        } catch (error) {
+                            console.error("Load playlist video durations error:", error);
+                            warnings.push(
+                                `${item.name}: unable to load video details. Saved page times were retained.`
+                            );
+                        }
+
+                        return {
+                            projectId: Number(item.project_id),
+                            projectName: item.name,
+                            displayOrder: item.display_order,
+                            pages,
+                        };
+                    })
                 );
+
+                setPlaylistItems(resolvedItems);
+                setPlaylistDurationWarnings(warnings);
             }
         } catch (err) {
             console.error("Open playlist error:", err);
@@ -263,8 +334,13 @@ function DisplayManager() {
 
     const closePlaylistManager = () => {
         setSelectedMonitor(null);
+        setPlaylistStep(1);
+        setDraggedPlaylistProjectId(null);
+        setPlaylistDropTarget(null);
         setAvailableProjects([]);
         setPlaylistItems([]);
+        setPlaylistDurationWarnings([]);
+        setDurationResolutionLoading(false);
     };
 
     const isProjectSelected = (projectId) => {
@@ -277,7 +353,7 @@ function DisplayManager() {
         return playlistItems.find((item) => item.projectId === projectId);
     };
 
-    const toggleProject = (project) => {
+    const toggleProject = async (project) => {
         const projectId = Number(project.project_id);
         if (!Number.isInteger(projectId) || projectId <= 0) {
             alert("This project has no valid ID. Refresh the project list and try again.");
@@ -287,26 +363,46 @@ function DisplayManager() {
         const alreadySelected = isProjectSelected(projectId);
 
         if (alreadySelected) {
-            setPlaylistItems(
-                playlistItems.filter((item) => Number(item.projectId) !== projectId)
+            setPlaylistItems((currentItems) =>
+                currentItems.filter((item) => Number(item.projectId) !== projectId)
+            );
+            setPlaylistDurationWarnings((currentWarnings) =>
+                currentWarnings.filter(
+                    (warning) => !warning.startsWith(`${project.name}:`)
+                )
             );
             return;
         }
 
-        setPlaylistItems([
-            ...playlistItems,
-            {
-                projectId,
-                projectName: project.name,
-                displayOrder: playlistItems.length + 1,
-                pages: project.pages.map((page) => ({
-                    canvasId: page.canvas_id,
-                    pageOrder: page.canvas_order,
-                    durationSeconds: 10,
-                    name: page.name,
-                }))
-            },
-        ]);
+        if (durationResolutionLoading) return;
+
+        setDurationResolutionLoading(true);
+        try {
+            const projectPages = await loadProjectPages(projectId);
+            const pages = await buildPlaylistPages(projectPages);
+            const warning = getDurationWarning(project.name, pages);
+
+            setPlaylistItems((currentItems) => [
+                ...currentItems,
+                {
+                    projectId,
+                    projectName: project.name,
+                    displayOrder: currentItems.length + 1,
+                    pages,
+                },
+            ]);
+            if (warning) {
+                setPlaylistDurationWarnings((currentWarnings) => [
+                    ...currentWarnings,
+                    warning,
+                ]);
+            }
+        } catch (error) {
+            console.error("Load project video durations error:", error);
+            alert(error.message || "Unable to load project pages.");
+        } finally {
+            setDurationResolutionLoading(false);
+        }
     };
 
     const updatePageDuration = (
@@ -330,6 +426,7 @@ function DisplayManager() {
                         index === pageIndex
                             ? {
                                 ...page,
+                                durationSource: "manual",
                                 durationSeconds:
                                     Number.isInteger(numberValue) && numberValue > 0
                                         ? numberValue
@@ -344,23 +441,66 @@ function DisplayManager() {
 
     };
 
-    const movePlaylistItem = (projectId, direction) => {
-        const currentIndex = playlistItems.findIndex(
-            (item) => item.projectId === projectId
-        );
+    const getPlaylistDropPosition = (event) => {
+        const bounds = event.currentTarget.getBoundingClientRect();
+        return event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
+    };
 
-        if (currentIndex === -1) return;
+    const handlePlaylistDragOver = (event, projectId) => {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        const position = getPlaylistDropPosition(event);
+        setPlaylistDropTarget({
+            projectId,
+            position,
+        });
 
-        const newIndex = currentIndex + direction;
+        const draggedProjectId =
+            Number(event.dataTransfer.getData("text/plain")) || draggedPlaylistProjectId;
+        if (!draggedProjectId || draggedProjectId === projectId) return;
 
-        if (newIndex < 0 || newIndex >= playlistItems.length) return;
+        setPlaylistItems((currentItems) => {
+            const sourceIndex = currentItems.findIndex(
+                (item) => item.projectId === draggedProjectId
+            );
+            const targetIndex = currentItems.findIndex(
+                (item) => item.projectId === projectId
+            );
 
-        const updated = [...playlistItems];
-        const temp = updated[currentIndex];
-        updated[currentIndex] = updated[newIndex];
-        updated[newIndex] = temp;
+            if (sourceIndex < 0 || targetIndex < 0) return currentItems;
 
-        setPlaylistItems(updated);
+            let insertIndex = targetIndex + (position === "after" ? 1 : 0);
+            if (sourceIndex < insertIndex) insertIndex -= 1;
+            if (sourceIndex === insertIndex) return currentItems;
+
+            const updatedItems = [...currentItems];
+            const [draggedItem] = updatedItems.splice(sourceIndex, 1);
+            updatedItems.splice(insertIndex, 0, draggedItem);
+            return updatedItems;
+        });
+    };
+
+    const handlePlaylistDrop = (event, targetProjectId) => {
+        event.preventDefault();
+        handlePlaylistDragOver(event, targetProjectId);
+
+        setDraggedPlaylistProjectId(null);
+        setPlaylistDropTarget(null);
+    };
+
+    const handlePlaylistDragStart = (event, projectId) => {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", String(projectId));
+        const row = event.currentTarget.closest(".dm-summary-row");
+        if (row && event.dataTransfer.setDragImage) {
+            event.dataTransfer.setDragImage(row, 28, 24);
+        }
+        setDraggedPlaylistProjectId(projectId);
+    };
+
+    const handlePlaylistDragEnd = () => {
+        setDraggedPlaylistProjectId(null);
+        setPlaylistDropTarget(null);
     };
 
     const savePlaylist = async () => {
@@ -691,8 +831,8 @@ function DisplayManager() {
                     <div className="dm-modal wide">
                         <div className="dm-modal-header">
                             <div>
-                                <h2>Manage Playlist</h2>
-                                <p>{selectedMonitor.monitor_name}</p>
+                                <h2>{playlistStep === 1 ? "Choose Projects" : "Arrange Playlist"}</h2>
+                                <p>{selectedMonitor.monitor_name} - Step {playlistStep} of 2</p>
                             </div>
 
                             <button className="dm-close-btn" onClick={closePlaylistManager}>
@@ -700,12 +840,23 @@ function DisplayManager() {
                             </button>
                         </div>
 
+                        {playlistDurationWarnings.length > 0 && (
+                            <div className="dm-duration-warning" role="alert">
+                                {playlistDurationWarnings.map((warning) => (
+                                    <p key={warning}>{warning}</p>
+                                ))}
+                            </div>
+                        )}
+
                         {playlistLoading ? (
                             <p>Loading playlist...</p>
-                        ) : (
+                        ) : playlistStep === 1 ? (
                             <div className="dm-modal-content single">
                                 <div className="dm-project-list full">
-                                    <h3>Available Projects</h3>
+                                    <h3>
+                                        Available Projects
+                                        {playlistItems.length > 0 && ` (${playlistItems.length} selected)`}
+                                    </h3>
 
                                     {availableProjects.length === 0 ? (
                                         <p>
@@ -723,6 +874,7 @@ function DisplayManager() {
                                                     key={project.project_id}
                                                     className={`dm-project-card ${selected ? "selected" : ""}`}
                                                     onClick={() => toggleProject(project)}
+                                                    aria-busy={durationResolutionLoading}
                                                 >
                                                     <div className="dm-project-thumb">
                                                         {project.name.charAt(0).toUpperCase()}
@@ -730,6 +882,9 @@ function DisplayManager() {
 
                                                     <div className="dm-project-main">
                                                         <strong>{project.name}</strong>
+                                                        {durationResolutionLoading && !selected && (
+                                                            <small>Reading video durations...</small>
+                                                        )}
 
                                                         <div className="dm-project-meta">
                                                             <span>{project.page_count} page(s)</span>
@@ -761,6 +916,7 @@ function DisplayManager() {
 
                                                                         <span>
                                                                             Page {page.pageOrder}
+                                                                            {page.durationSource === "video" && " · Video"}
                                                                         </span>
 
 
@@ -770,6 +926,8 @@ function DisplayManager() {
                                                                                 type="number"
                                                                                 min="1"
                                                                                 value={page.durationSeconds}
+                                                                                disabled={page.durationSource === "video"}
+                                                                                aria-label={`Page ${page.pageOrder} duration in seconds`}
                                                                                 onChange={(e) =>
                                                                                     updatePageDuration(
                                                                                         project.project_id,
@@ -803,56 +961,86 @@ function DisplayManager() {
                                         })
                                     )}
                                 </div>
+                            </div>
+                        ) : (
+                            <div className="dm-modal-content single">
+                                <div className="dm-selected-summary">
+                                    <h3>Playlist Order</h3>
+                                    <div className="dm-playlist-runtime" role="status" aria-live="polite">
+                                        <span>Total playlist length</span>
+                                        <strong>{formatPlaylistDuration(totalPlaylistSeconds)}</strong>
+                                    </div>
+                                    {playlistItems.length > 0 && (
+                                        <p className="dm-reorder-instructions">
+                                            Drag the grip to reorder; projects shift as you move. Top plays first, bottom plays last.
+                                        </p>
+                                    )}
 
-                                {playlistItems.length > 0 && (
-                                    <div className="dm-selected-summary">
-                                        <h3>Playlist Order</h3>
-
-                                        {playlistItems.map((item, index) => (
-                                            <div className="dm-summary-row" key={item.projectId}>
+                                    {playlistItems.length > 0 && playlistItems.map((item, index) => (
+                                        <div
+                                            className={[
+                                                "dm-summary-row",
+                                                draggedPlaylistProjectId === item.projectId && "is-dragging",
+                                                playlistDropTarget?.projectId === item.projectId &&
+                                                    `drop-${playlistDropTarget.position}`,
+                                            ].filter(Boolean).join(" ")}
+                                            key={item.projectId}
+                                            onDragOver={(event) =>
+                                                handlePlaylistDragOver(event, item.projectId)
+                                            }
+                                            onDrop={(event) =>
+                                                handlePlaylistDrop(event, item.projectId)
+                                            }
+                                        >
+                                            <div className="dm-summary-project">
+                                                <button
+                                                    type="button"
+                                                    className="dm-drag-handle"
+                                                    draggable="true"
+                                                    aria-label={`Drag ${item.projectName} to reorder`}
+                                                    title="Drag to reorder"
+                                                    onDragStart={(event) =>
+                                                        handlePlaylistDragStart(event, item.projectId)
+                                                    }
+                                                    onDragEnd={handlePlaylistDragEnd}
+                                                >
+                                                    <FiMenu aria-hidden="true" />
+                                                </button>
                                                 <span>
                                                     {index + 1}. {item.projectName}
                                                 </span>
-
-                                                <p>
-                                                    {item.pages.length} pages
-                                                </p>
-                                                <div className="dm-order-buttons horizontal">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => movePlaylistItem(item.projectId, -1)}
-                                                    >
-                                                        ↑
-                                                    </button>
-
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => movePlaylistItem(item.projectId, 1)}
-                                                    >
-                                                        ↓
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        className="dm-remove-playlist-item"
-                                                        aria-label={`Remove ${item.projectName} from playlist`}
-                                                        title="Remove from playlist"
-                                                        onClick={() =>
-                                                            setPlaylistItems((currentItems) =>
-                                                                currentItems.filter(
-                                                                    (currentItem) =>
-                                                                        Number(currentItem.projectId) !==
-                                                                        Number(item.projectId)
-                                                                )
-                                                            )
-                                                        }
-                                                    >
-                                                        ×
-                                                    </button>
-                                                </div>
                                             </div>
-                                        ))}
-                                    </div>
-                                )}
+
+                                            <p>
+                                                {item.pages.length} pages
+                                            </p>
+                                            <div className="dm-order-buttons horizontal">
+                                                <button
+                                                    type="button"
+                                                    className="dm-remove-playlist-item"
+                                                    aria-label={`Remove ${item.projectName} from playlist`}
+                                                    title="Remove from playlist"
+                                                    onClick={() =>
+                                                        setPlaylistItems((currentItems) =>
+                                                            currentItems.filter(
+                                                                (currentItem) =>
+                                                                    Number(currentItem.projectId) !==
+                                                                    Number(item.projectId)
+                                                            )
+                                                        )
+                                                    }
+                                                >
+                                                    ×
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                    {playlistItems.length === 0 && (
+                                        <p>
+                                            No projects selected. Go back to choose projects, or save to clear this playlist.
+                                        </p>
+                                    )}
+                                </div>
 
                                 <div className="dm-loop-note">
                                     <strong>How it plays:</strong> Project 1 plays all slides
@@ -863,13 +1051,32 @@ function DisplayManager() {
                         )}
 
                         <div className="dm-modal-footer">
-                            <button className="dm-cancel-btn" onClick={closePlaylistManager}>
-                                Cancel
-                            </button>
-
-                            <button className="dm-save-btn" onClick={savePlaylist}>
-                                Save Playlist
-                            </button>
+                            {playlistStep === 1 ? (
+                                <>
+                                    <button className="dm-cancel-btn" onClick={closePlaylistManager}>
+                                        Cancel
+                                    </button>
+                                    <button
+                                        className="dm-save-btn"
+                                        onClick={() => setPlaylistStep(2)}
+                                        disabled={durationResolutionLoading}
+                                    >
+                                        {durationResolutionLoading ? "Reading video durations..." : "Set Playlist Order"}
+                                    </button>
+                                </>
+                            ) : (
+                                <>
+                                    <button
+                                        className="dm-cancel-btn"
+                                        onClick={() => setPlaylistStep(1)}
+                                    >
+                                        Back
+                                    </button>
+                                    <button className="dm-save-btn" onClick={savePlaylist}>
+                                        Save Playlist
+                                    </button>
+                                </>
+                            )}
                         </div>
                     </div>
                 </div>

@@ -768,4 +768,41 @@ router.put("/admin/:templateId", requireAdmin, async (req, res) => {
   }
 });
 
+router.delete("/admin/:templateId", requireAdmin, async (req, res) => {
+  const templateId = Number.parseInt(req.params.templateId, 10);
+
+  if (!Number.isInteger(templateId) || templateId <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid template ID.",
+    });
+  }
+
+  try {
+    const [result] = await db.query(
+      "DELETE FROM canvas_templates WHERE template_id = ?",
+      [templateId]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Template not found.",
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: "Template deleted successfully.",
+    });
+  } catch (error) {
+    console.error("Delete template error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to delete the template.",
+    });
+  }
+});
+
 module.exports = router;

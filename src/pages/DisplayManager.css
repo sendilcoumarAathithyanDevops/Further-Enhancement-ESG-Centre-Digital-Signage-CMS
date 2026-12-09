@@ -547,6 +547,24 @@ html[data-theme="dark"] .main-content .display-manager-page .users-table .catego
   color: #6b7280;
 }
 
+.display-manager-page .dm-duration-warning {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid #facc15;
+  border-radius: 10px;
+  background: #fefce8;
+  color: #854d0e;
+  font-size: 13px;
+}
+
+.display-manager-page .dm-duration-warning p {
+  margin: 0;
+}
+
+.display-manager-page .dm-duration-warning p + p {
+  margin-top: 6px;
+}
+
 .display-manager-page .dm-close-btn {
   border: none;
   background: #f3f4f6;
@@ -780,9 +798,33 @@ html[data-theme="dark"] .main-content .display-manager-page .dm-mini-category.un
   overflow-x: hidden;
 }
 
+.display-manager-page .dm-playlist-runtime {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid #bbf7d0;
+  border-radius: 10px;
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.display-manager-page .dm-playlist-runtime span {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.display-manager-page .dm-playlist-runtime strong {
+  font-size: 16px;
+  white-space: nowrap;
+}
+
 .display-manager-page .dm-summary-row {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 120px 108px;
+  grid-template-columns: minmax(0, 1fr) 120px 32px;
   align-items: center;
   gap: 12px;
   padding: 14px 16px;
@@ -790,6 +832,92 @@ html[data-theme="dark"] .main-content .display-manager-page .dm-mini-category.un
   border-radius: 14px;
   margin-bottom: 8px;
   max-width: 100%;
+  transition:
+    transform 160ms ease,
+    opacity 160ms ease,
+    border-color 160ms ease,
+    background-color 160ms ease;
+}
+
+.display-manager-page .dm-summary-row.is-dragging {
+  opacity: 0.35;
+  border-style: dashed;
+  border-color: #16a34a;
+  background: #ecfdf5;
+  transform: scale(0.985);
+}
+
+.display-manager-page .dm-summary-row.drop-before::before,
+.display-manager-page .dm-summary-row.drop-after::after {
+  position: absolute;
+  right: 12px;
+  left: 12px;
+  height: 3px;
+  border-radius: 999px;
+  background: #16a34a;
+  box-shadow: 0 0 0 2px #ffffff, 0 2px 6px rgba(22, 163, 74, 0.35);
+  content: "";
+  pointer-events: none;
+  z-index: 1;
+}
+
+.display-manager-page .dm-summary-row.drop-before::before {
+  top: -6px;
+}
+
+.display-manager-page .dm-summary-row.drop-after::after {
+  bottom: -6px;
+}
+
+.display-manager-page .dm-summary-project {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.display-manager-page .dm-summary-project > span {
+  min-width: 0;
+}
+
+.display-manager-page .dm-drag-handle {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+}
+
+.display-manager-page .dm-drag-handle:active {
+  cursor: grabbing;
+}
+
+.display-manager-page .dm-drag-handle:hover {
+  background: #e5f5ea;
+}
+
+.display-manager-page .dm-drag-handle:focus-visible {
+  outline: 2px solid #16a34a;
+  outline-offset: 2px;
+}
+
+.display-manager-page .dm-drag-handle svg {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 auto;
+  color: #6b7280;
+}
+
+.display-manager-page .dm-reorder-instructions {
+  margin: -4px 0 12px;
+  color: #6b7280;
+  font-size: 13px;
 }
 
 .display-manager-page .dm-summary-row span {
@@ -1167,6 +1295,30 @@ html[data-theme="dark"] .main-content .display-manager-page :is(
   border-color: #374151;
   background: #111827;
   color: #dcfce7;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-playlist-runtime {
+  border-color: #166534;
+  background: #173c2a;
+  color: #bbf7d0;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-summary-row.is-dragging {
+  border-color: #4ade80;
+  background: #244c34;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-summary-row.drop-before::before,
+html[data-theme="dark"] .main-content .display-manager-page .dm-summary-row.drop-after::after {
+  box-shadow: 0 0 0 2px #111827, 0 2px 6px rgba(74, 222, 128, 0.4);
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-drag-handle:hover {
+  background: #244c34;
+}
+
+html[data-theme="dark"] .main-content .display-manager-page .dm-drag-handle svg {
+  color: #9ca3af;
 }
 
 html[data-theme="dark"] .main-content .display-manager-page .dm-duration-box:hover {

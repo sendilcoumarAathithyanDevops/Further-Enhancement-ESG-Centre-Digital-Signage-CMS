@@ -9,7 +9,7 @@ import ImageSettingsModal from "../components/editor/ImageSettingsModal";
 import VideoUploadModal from "../components/editor/VideoUploadModal";
 import BackgroundModal from "../components/editor/BackgroundModal";
 import TransitionModal from "../components/editor/TransitionModal";
-import CanvasPreview from "../components/CanvasPreview";
+import CanvasPagePreviewModal from "../components/CanvasPagePreviewModal";
 import { createPageFromTemplate } from "../utils/canvasTemplates";
 import { API_BASE_URL, createClientId } from "../utils/media";
 import { normaliseBackgroundSettings } from "../utils/backgroundSettings";
@@ -1236,35 +1236,14 @@ function TemplateEditor() {
             </div>
 
             {showPreview && (
-                <div
-                    className="preview-overlay"
-                    onClick={() => setShowPreview(false)}
-                >
-                    <div
-                        className="preview-modal preview-modal--single"
-                        onClick={(e) => e.stopPropagation()}
-                    >
-                        <button
-                            className="preview-close"
-                            onClick={() => setShowPreview(false)}
-                        >
-                            ✕
-                        </button>
-
-                        <div className="preview-grid preview-grid--single">
-                            <div className="preview-grid-item">
-                                <CanvasPreview
-                                    page={pages.find((page) => page.clientId === selectedPageId) || selectedPage || pages[0]}
-                                    pageNumber={pages.findIndex(p => p.clientId === selectedPageId) + 1}
-                                    projectName={templateName}
-                                    description={description}
-                                    category={category}
-                                    compact
-                                />
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                <CanvasPagePreviewModal
+                    pages={pages}
+                    selectedPageId={selectedPageId}
+                    projectName={templateName}
+                    description={description}
+                    category={category}
+                    onClose={() => setShowPreview(false)}
+                />
             )}
 
 

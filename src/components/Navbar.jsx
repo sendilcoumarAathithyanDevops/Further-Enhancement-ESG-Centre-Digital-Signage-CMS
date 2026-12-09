@@ -75,6 +75,7 @@ function Navbar({ isOpen, setIsOpen, themeMode, setThemeMode }) {
     { name: "My Canvas", icon: "🎨", path: "/canvas" },
     { name: "Shared with Me", icon: "🤝", path: "/shared" },
     { name: "Knowledge Base", icon: "🖼️", path: "/knowledge-base" },
+    { name: "Content Scheduler", icon: "📅", path: "/content-scheduler" },
   ];
 
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);

@@ -37,7 +37,15 @@ function CategoryBadge({ category }) {
   );
 }
 
-function CanvasPreview({ page, pageNumber, projectName, description, category, compact = false }) {
+function CanvasPreview({
+  page,
+  pageNumber,
+  projectName,
+  description,
+  category,
+  compact = false,
+  onVideoComplete,
+}) {
   const width = Number(page?.width) || 1920;
   const height = Number(page?.height) || 1080;
   const components = Array.isArray(page?.components) ? page.components : [];
@@ -105,7 +113,12 @@ function CanvasPreview({ page, pageNumber, projectName, description, category, c
             className="canvas-preview__component"
             style={positionStyle}
           >
-            <CanvasWidgetContent component={{ ...component, style: componentStyle }} readOnly />
+            <CanvasWidgetContent
+              component={{ ...component, style: componentStyle }}
+              readOnly
+              videoIndex={index}
+              onVideoComplete={component.type === "video" ? onVideoComplete : undefined}
+            />
           </div>
         );
       })}

@@ -273,8 +273,8 @@ function AppWrapper() {
           <Route
             path="/content-scheduler"
             element={
-              <ProtectedRoute allowedRoles={["admin"]}>
-                <ContentScheduler />
+              <ProtectedRoute allowedRoles={["producer", "admin"]}>
+                <ContentScheduler isAdmin={storedUser?.role === "admin"} />
               </ProtectedRoute>
             }
           />

@@ -195,14 +195,70 @@
   background: #eef0f2;
 }
 
-.template-management-preview .canvas-preview,
-.template-management-preview > div {
+.template-management-preview > .canvas-preview,
+.template-management-preview > .template-management-preview-empty {
   width: 100%;
   height: 100%;
 }
 
 .template-management-preview .canvas-preview {
   transform-origin: top left;
+}
+
+.template-preview-pagination {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 9px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 7px;
+  color: #ffffff;
+  background: rgba(17, 24, 39, 0.88);
+  border-radius: 999px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  font-size: 12px;
+  transform: translateX(-50%);
+}
+
+.template-preview-pagination button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.template-preview-pagination button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.template-preview-pagination button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.template-preview-pagination button:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.template-preview-pagination span {
+  min-width: 70px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+html[data-theme="light"] .main-content .manage-templates-page .template-preview-pagination span {
+  color: #ffffff !important;
+  font-weight: 700;
 }
 
 .template-management-preview-empty {
@@ -265,6 +321,12 @@
   margin-top: auto;
 }
 
+.template-management-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
 .template-management-details {
   display: flex;
   justify-content: space-between;
@@ -293,8 +355,40 @@
   background: #184b3b;
 }
 
+.template-delete-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 12px;
+  color: #a32121;
+  background: #fff;
+  border: 1px solid #e8bcbc;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.template-delete-button:hover:not(:disabled) {
+  background: #fff1f1;
+  border-color: #d98b8b;
+}
+
+.template-delete-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 .template-edit-button:focus-visible {
   outline: 3px solid rgba(33, 99, 77, 0.3);
+  outline-offset: 2px;
+}
+
+.template-delete-button:focus-visible {
+  outline: 3px solid rgba(163, 33, 33, 0.25);
   outline-offset: 2px;
 }
 

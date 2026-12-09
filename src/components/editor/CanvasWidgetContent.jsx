@@ -1,9 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import ImageSlideshow from "./ImageSlideshow";
 import { hexToRgba, resolveMediaUrl } from "../../utils/media";
 import "./CanvasWidgetContent.css";
 
-function CanvasWidgetContent({ component, readOnly = false }) {
+function CanvasWidgetContent({
+  component,
+  readOnly = false,
+  onVideoComplete,
+  videoIndex,
+}) {
   const style = component?.style || {};
   const widgetKind = style.widgetKind || component.type;
   const padding = Number.isFinite(Number(style.padding))
@@ -12,6 +17,10 @@ function CanvasWidgetContent({ component, readOnly = false }) {
 
   const videoRef = useRef(null);
   const [isVideoWaiting, setIsVideoWaiting] = useState(false);
+  const completeVideo = useCallback(
+    () => onVideoComplete?.(videoIndex),
+    [onVideoComplete, videoIndex]
+  );
 
   useEffect(() => {
     if (videoRef.current) {
@@ -57,6 +66,7 @@ function CanvasWidgetContent({ component, readOnly = false }) {
       if (playPromise?.catch) {
         playPromise.catch((error) => {
           console.warn("Delayed editor video playback failed:", error.message);
+          completeVideo();
         });
       }
     };
@@ -87,7 +97,7 @@ function CanvasWidgetContent({ component, readOnly = false }) {
       video.pause();
       setIsVideoWaiting(false);
     };
-  }, [component.type, component.filePath, component.clientId, component.componentId, style.delaySeconds, style.autoPlay, style.muted, style.playsInline, style.volume]);
+  }, [component.type, component.filePath, component.clientId, component.componentId, style.delaySeconds, style.autoPlay, style.muted, style.playsInline, style.volume, completeVideo]);
 
   if (component.type === "image") {
     return (
@@ -114,9 +124,11 @@ function CanvasWidgetContent({ component, readOnly = false }) {
           controls={!readOnly}
           autoPlay={false}
           muted={style.muted !== false}
-          loop={style.loop !== false}
+          loop={onVideoComplete ? false : style.loop !== false}
           playsInline={style.playsInline !== false}
           preload="auto"
+          onEnded={onVideoComplete ? completeVideo : undefined}
+          onError={onVideoComplete ? completeVideo : undefined}
           style={{
             width: "100%",
             height: "100%",
