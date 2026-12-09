@@ -3,11 +3,14 @@ const { test } = require("node:test");
 const {
   findNamedDisplayPlaylistRequest,
   findRequestedDisplayPlaylistTarget,
+  findRequestedFallbackProjects,
   findRequestedScheduleDisplay,
   findRequestedScheduleProject,
   formatUpcomingSchedules,
   hasExplicitDisplayPlaylistOrder,
   isCancellableSchedule,
+  isDisplayFallbackChangeRequest,
+  isDisplayFallbackCurrentRequest,
   isDisplayPlaylistAssignmentRequest,
   isDisplayPlaylistEditRequest,
   isScheduleCancellationRequest,
@@ -128,6 +131,67 @@ test("recognizes display playlist assignments without matching schedule edits", 
   assert.equal(
     isDisplayPlaylistEditRequest("Edit schedule 5 on display 2"),
     false
+  );
+});
+
+test("recognizes fallback project changes without matching fallback questions", () => {
+  assert.equal(
+    isDisplayFallbackChangeRequest("Change the fallback project to Welcome"),
+    true
+  );
+  assert.equal(
+    isDisplayFallbackChangeRequest("Set the default project as the fallback"),
+    true
+  );
+  assert.equal(isDisplayFallbackChangeRequest("Can you set the fallback to Climate?"), true);
+  assert.equal(isDisplayFallbackChangeRequest("What is the fallback project?"), false);
+  assert.equal(isDisplayFallbackChangeRequest("What is the fallback project set to?"), false);
+  assert.equal(isDisplayFallbackChangeRequest("Change the playlist on display 2"), false);
+});
+
+test("recognizes questions about the current fallback without matching change requests", () => {
+  assert.equal(isDisplayFallbackCurrentRequest("What is the fallback project?"), true);
+  assert.equal(
+    isDisplayFallbackCurrentRequest("Which project is currently used as the fallback?"),
+    true
+  );
+  assert.equal(
+    isDisplayFallbackCurrentRequest("What is the fallback project set to?"),
+    true
+  );
+  assert.equal(
+    isDisplayFallbackCurrentRequest("Change the fallback project to Climate Welcome"),
+    false
+  );
+  assert.equal(isDisplayFallbackCurrentRequest("What is the current playlist?"), false);
+});
+
+test("resolves the requested fallback project by its full name", () => {
+  const projects = [
+    { project_id: 1, name: "Welcome" },
+    { project_id: 2, name: "Climate Risk" },
+    { project_id: 3, name: "Climate Risk Adaptation" },
+    { project_id: 4, name: "Water Project" },
+  ];
+
+  assert.deepEqual(
+    findRequestedFallbackProjects(
+      "Change the fallback from Welcome to climate risk adaptation",
+      projects
+    ).map((project) => project.project_id),
+    [3]
+  );
+  assert.deepEqual(
+    findRequestedFallbackProjects(
+      "Change the fallback project to Climate Risk\nWater Project",
+      projects
+    ).map((project) => project.project_id),
+    [4]
+  );
+  assert.deepEqual(findRequestedFallbackProjects("Change fallback to unknown", projects), []);
+  assert.deepEqual(
+    findRequestedFallbackProjects("Change fallback from Welcome to", projects),
+    []
   );
 });
 

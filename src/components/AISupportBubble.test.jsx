@@ -1565,6 +1565,101 @@ describe("AI support chat", () => {
     expect(requestBody.timeZone).toEqual(expect.any(String));
   });
 
+  it("proposes and saves a fallback project change only after admin confirmation", async () => {
+    localStorage.setItem("user", JSON.stringify({ role: "admin" }));
+    global.fetch = jest.fn((url) => {
+      if (url.endsWith("/ai-support/chat")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            tool: { name: "display_fallback_change_request" },
+            data: { request: "Change the fallback project to Climate Welcome" },
+          }),
+        });
+      }
+      if (url.endsWith("/ai-support/display-fallback/propose")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            proposal: {
+              projectId: 34,
+              projectName: "Climate Welcome",
+              currentProjectName: "Welcome Page",
+            },
+            summary: "Change the fallback project from Welcome Page to Climate Welcome?",
+          }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          success: true,
+          message: "Fallback project saved.",
+        }),
+      });
+    });
+
+    render(<AISupportBubble />);
+    fireEvent.click(screen.getByRole("button", { name: "Open AI support chat" }));
+    const input = screen.getByRole("textbox", { name: "Support message" });
+    fireEvent.change(input, {
+      target: { value: "Change the fallback project to Climate Welcome" },
+    });
+    fireEvent.submit(input.closest("form"));
+
+    expect(
+      await screen.findByText(/Change the fallback project from Welcome Page/)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Confirm and change" })
+    ).toBeInTheDocument();
+    expect(
+      global.fetch.mock.calls.some(
+        ([url]) => url.endsWith("/api/admin/display-fallback")
+      )
+    ).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and change" }));
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        "http://localhost:5000/api/admin/display-fallback",
+        expect.objectContaining({
+          method: "PUT",
+          credentials: "include",
+          body: JSON.stringify({ projectId: 34 }),
+        })
+      );
+    });
+    expect(await screen.findByText("Fallback project saved.")).toBeInTheDocument();
+  });
+
+  it("does not allow producers to change the fallback project", async () => {
+    localStorage.setItem("user", JSON.stringify({ role: "producer" }));
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      json: async () => ({
+        success: false,
+        message: "Only administrators can change the fallback project.",
+      }),
+    });
+
+    render(<AISupportBubble />);
+    fireEvent.click(screen.getByRole("button", { name: "Open AI support chat" }));
+    const input = screen.getByRole("textbox", { name: "Support message" });
+    fireEvent.change(input, {
+      target: { value: "Change the fallback project to Climate Welcome" },
+    });
+    fireEvent.submit(input.closest("form"));
+
+    expect(
+      await screen.findByText("Only administrators can change the fallback project.")
+    ).toBeInTheDocument();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.fetch.mock.calls[0][0]).toBe("http://localhost:5000/ai-support/chat");
+  });
+
   it("sends admin display questions and identifies the read-only tool result", async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,

@@ -631,6 +631,8 @@ export default function AISupportBubble() {
   const [scheduleEditSaving, setScheduleEditSaving] = useState(false);
   const [playlistAssignment, setPlaylistAssignment] = useState(null);
   const [playlistAssignmentSaving, setPlaylistAssignmentSaving] = useState(false);
+  const [fallbackChange, setFallbackChange] = useState(null);
+  const [fallbackChangeSaving, setFallbackChangeSaving] = useState(false);
   const [scheduleOptions, setScheduleOptions] = useState({
     monitors: [],
     projects: [],
@@ -655,10 +657,12 @@ export default function AISupportBubble() {
     scheduleCancellationSaving ||
     scheduleEditSaving ||
     playlistAssignmentSaving ||
+    fallbackChangeSaving ||
     scheduleFlow ||
     Boolean(scheduleCancellation) ||
     Boolean(scheduleEdit) ||
     Boolean(playlistAssignment) ||
+    Boolean(fallbackChange) ||
     Boolean(templateFlow) ||
     Boolean(pendingTemplateUse);
 
@@ -1785,6 +1789,125 @@ export default function AISupportBubble() {
     ]);
   };
 
+  const proposeFallbackChange = async (request) => {
+    setFallbackChangeSaving(true);
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/ai-support/display-fallback/propose`,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ request }),
+        }
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.message || "Unable to prepare the fallback project change.");
+      }
+
+      if (data.clarification) {
+        setFallbackChange({ step: "clarify", request });
+        setMessages((current) => [
+          ...current,
+          { role: "assistant", content: data.clarification },
+        ]);
+        return;
+      }
+
+      if (data.message) {
+        setFallbackChange(null);
+        setMessages((current) => [
+          ...current,
+          { role: "assistant", content: data.message },
+        ]);
+        return;
+      }
+
+      const proposal = data.proposal;
+      if (!proposal || !Number.isInteger(Number(proposal.projectId)) || !proposal.projectName) {
+        throw new Error("The assistant returned an invalid fallback proposal.");
+      }
+
+      setFallbackChange({ step: "confirm", proposal });
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: data.summary || `Change the fallback project to ${proposal.projectName}?`,
+          confirmation: "display-fallback",
+        },
+      ]);
+    } catch (error) {
+      setFallbackChange(null);
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: error.message || "Unable to prepare the fallback project change.",
+        },
+      ]);
+    } finally {
+      setFallbackChangeSaving(false);
+    }
+  };
+
+  const confirmFallbackChange = async () => {
+    if (fallbackChangeSaving || fallbackChange?.step !== "confirm") return;
+    setFallbackChangeSaving(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/admin/display-fallback`, {
+        method: "PUT",
+        credentials: "include",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ projectId: fallbackChange.proposal.projectId }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data?.message || "Unable to save the fallback project.");
+      }
+
+      setFallbackChange(null);
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: data.message || "Fallback project changed successfully.",
+          tool: { label: "Confirmed fallback project change" },
+        },
+      ]);
+    } catch (error) {
+      setFallbackChange(null);
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: `${error.message || "Unable to change the fallback project."} Check Display Manager before retrying.`,
+        },
+      ]);
+    } finally {
+      setFallbackChangeSaving(false);
+    }
+  };
+
+  const cancelFallbackChange = () => {
+    if (fallbackChangeSaving) return;
+    setFallbackChange(null);
+    setMessages((current) => [
+      ...current,
+      {
+        role: "assistant",
+        content: "Fallback project change cancelled. Nothing was changed.",
+      },
+    ]);
+  };
+
   const confirmScheduleCancellation = async () => {
     if (
       scheduleCancellationSaving ||
@@ -1842,7 +1965,8 @@ export default function AISupportBubble() {
       loading ||
       scheduleSaving ||
       scheduleEditSaving ||
-      playlistAssignmentSaving
+      playlistAssignmentSaving ||
+      fallbackChangeSaving
     ) {
       return;
     }
@@ -1873,6 +1997,15 @@ export default function AISupportBubble() {
 
     if (scheduleEdit?.step === "moreChanges") {
       handleAdditionalScheduleEditReply(text);
+      return;
+    }
+
+    if (fallbackChange?.step === "clarify") {
+      if (/^(?:cancel|stop|never mind)[.!]?$/i.test(text)) {
+        cancelFallbackChange();
+        return;
+      }
+      proposeFallbackChange(`${fallbackChange.request}\n${text}`);
       return;
     }
 
@@ -2052,6 +2185,10 @@ export default function AISupportBubble() {
       const data = await response.json();
       if (!response.ok) {
         throw new Error(data?.message || "Unable to contact the support assistant.");
+      }
+      if (data.tool?.name === "display_fallback_change_request") {
+        await proposeFallbackChange(data.data?.request || text);
+        return;
       }
       if (data.tool?.name === "display_playlist_assignment_request") {
         await proposePlaylistAssignment(data.data?.request || text);
@@ -2419,6 +2556,25 @@ export default function AISupportBubble() {
                     </button>
                   </div>
                 )}
+                {message.confirmation === "display-fallback" && (
+                  <div className="ai-support-confirmation">
+                    <button
+                      type="button"
+                      onClick={confirmFallbackChange}
+                      disabled={fallbackChangeSaving}
+                    >
+                      Confirm and change
+                    </button>
+                    <button
+                      type="button"
+                      className="ai-support-confirmation-cancel"
+                      onClick={cancelFallbackChange}
+                      disabled={fallbackChangeSaving}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
                 {message.template && (
                   <button
                     type="button"
@@ -2463,6 +2619,11 @@ export default function AISupportBubble() {
                 Preparing display playlist...
               </div>
             )}
+            {fallbackChangeSaving && (
+              <div className="ai-support-message ai-support-message--assistant ai-support-message--typing">
+                Preparing fallback project change...
+              </div>
+            )}
             <div ref={messagesEndRef} />
           </div>
 
@@ -2485,6 +2646,8 @@ export default function AISupportBubble() {
                             ? "Describe the changes you want..."
                             : scheduleEdit?.step === "moreChanges"
                               ? "Add another change or reply no..."
+                              : fallbackChange?.step === "clarify"
+                                ? "Enter a published Default project name..."
                                 : playlistAssignment?.step === "replace_or_add"
                                   ? "Reply replace or add..."
                                   : playlistAssignment?.step === "add_order"
@@ -2506,8 +2669,10 @@ export default function AISupportBubble() {
                 scheduleCancellationSaving ||
                 scheduleEditSaving ||
                 playlistAssignmentSaving ||
+                fallbackChangeSaving ||
                 scheduleCancellation?.step === "confirm" ||
                 scheduleEdit?.step === "confirm" ||
+                fallbackChange?.step === "confirm" ||
                 playlistAssignment?.step === "confirm" ||
                 templateFlow?.step === "confirm" ||
                 Boolean(pendingTemplateUse)
@@ -2522,8 +2687,10 @@ export default function AISupportBubble() {
                 scheduleCancellationSaving ||
                 scheduleEditSaving ||
                 playlistAssignmentSaving ||
+                fallbackChangeSaving ||
                 scheduleCancellation?.step === "confirm" ||
                 scheduleEdit?.step === "confirm" ||
+                fallbackChange?.step === "confirm" ||
                 playlistAssignment?.step === "confirm" ||
                 templateFlow?.step === "confirm" ||
                 Boolean(pendingTemplateUse) ||

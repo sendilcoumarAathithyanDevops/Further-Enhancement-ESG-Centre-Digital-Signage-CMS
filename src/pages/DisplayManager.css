@@ -547,6 +547,24 @@ html[data-theme="dark"] .main-content .display-manager-page .users-table .catego
   color: #6b7280;
 }
 
+.display-manager-page .dm-duration-warning {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid #facc15;
+  border-radius: 10px;
+  background: #fefce8;
+  color: #854d0e;
+  font-size: 13px;
+}
+
+.display-manager-page .dm-duration-warning p {
+  margin: 0;
+}
+
+.display-manager-page .dm-duration-warning p + p {
+  margin-top: 6px;
+}
+
 .display-manager-page .dm-close-btn {
   border: none;
   background: #f3f4f6;

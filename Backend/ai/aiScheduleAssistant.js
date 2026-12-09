@@ -34,6 +34,73 @@ function normalizeDisplayPlaylistIntent(message) {
     .replace(/[^a-z0-9]+/g, " ");
 }
 
+function isDisplayFallbackChangeRequest(message) {
+  const normalizedMessage = normalizeDisplayPlaylistIntent(message);
+  const mentionsFallback =
+    /\bfallback\b/.test(normalizedMessage) ||
+    /\bdefault\s+(?:fallback\s+)?project\b/.test(normalizedMessage);
+  const asksToChange =
+    /\b(?:change|switch|update|replace|select|make|use)\b/.test(
+      normalizedMessage
+    ) ||
+    /^(?:please\s+)?set\b/.test(normalizedMessage) ||
+    /\b(?:please|can you|could you|would you)\s+set\b/.test(normalizedMessage);
+
+  return mentionsFallback && asksToChange;
+}
+
+function isDisplayFallbackCurrentRequest(message) {
+  const normalizedMessage = normalizeDisplayPlaylistIntent(message);
+  const mentionsFallback =
+    /\bfallback\b/.test(normalizedMessage) ||
+    /\bdefault\s+(?:fallback\s+)?project\b/.test(normalizedMessage);
+  const asksForCurrentValue =
+    /\b(?:what|which|current|currently|show|tell|using|used|is)\b/.test(
+      normalizedMessage
+    );
+
+  return (
+    mentionsFallback &&
+    asksForCurrentValue &&
+    !isDisplayFallbackChangeRequest(message)
+  );
+}
+
+function findRequestedFallbackProjects(message, projects) {
+  const requestLines = String(message || "").split(/\r?\n/);
+  const lastReply = requestLines[requestLines.length - 1].trim();
+  const explicitTarget = /\b(?:to|as|with)\b([\s\S]*)$/i.exec(lastReply);
+  const targetPhrase = explicitTarget ? explicitTarget[1].trim() : lastReply;
+  const normalize = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const findMatches = (text) => {
+    const normalizedText = normalize(text);
+    const matches = projects
+      .map((project) => ({
+        project,
+        normalizedName: normalize(project.name),
+      }))
+      .filter(
+        (match) =>
+          match.normalizedName &&
+          normalizedText.includes(match.normalizedName)
+      );
+    const longestMatchLength = Math.max(
+      0,
+      ...matches.map((match) => match.normalizedName.length)
+    );
+    return matches
+      .filter((match) => match.normalizedName.length === longestMatchLength)
+      .map((match) => match.project);
+  };
+
+  const targetMatches = targetPhrase ? findMatches(targetPhrase) : [];
+  return targetMatches.length > 0
+    ? targetMatches
+    : explicitTarget || !targetPhrase
+      ? []
+      : findMatches(lastReply);
+}
+
 function isDisplayPlaylistAssignmentRequest(message) {
   const normalizedMessage = normalizeDisplayPlaylistIntent(message);
   return (
@@ -447,6 +514,9 @@ module.exports = {
   findRequestedScheduleProject,
   hasExplicitDisplayPlaylistOrder,
   isCancellableSchedule,
+  isDisplayFallbackChangeRequest,
+  isDisplayFallbackCurrentRequest,
+  findRequestedFallbackProjects,
   isDisplayPlaylistAssignmentRequest,
   isDisplayPlaylistEditRequest,
   parseNumericDisplayPlaylistRequest,

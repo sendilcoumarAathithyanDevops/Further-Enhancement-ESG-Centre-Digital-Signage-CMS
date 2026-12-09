@@ -8,6 +8,10 @@ import {
     FiShield,
     FiMenu,
 } from "react-icons/fi";
+import {
+    buildPlaylistPages,
+    getDurationWarning,
+} from "../utils/playlistPageDurations";
 
 function SummaryCard({ icon, label, value, helper, tone }) {
     return (
@@ -41,6 +45,19 @@ function formatPlaylistDuration(totalSeconds) {
     return `${seconds} sec`;
 }
 
+async function loadProjectPages(projectId) {
+    const response = await fetch(`http://localhost:5000/api/canvases/${projectId}`, {
+        credentials: "include",
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success || !Array.isArray(data.project?.pages)) {
+        throw new Error(data.message || "Unable to load project pages.");
+    }
+
+    return data.project.pages;
+}
+
 function DisplayManager() {
     const [displays, setDisplays] = useState([]);
     const [selectedCategory, setSelectedCategory] = useState("environmental");
@@ -52,6 +69,8 @@ function DisplayManager() {
     const [availableProjects, setAvailableProjects] = useState([]);
     const [playlistItems, setPlaylistItems] = useState([]);
     const [playlistLoading, setPlaylistLoading] = useState(false);
+    const [durationResolutionLoading, setDurationResolutionLoading] = useState(false);
+    const [playlistDurationWarnings, setPlaylistDurationWarnings] = useState([]);
     const [playlistStep, setPlaylistStep] = useState(1);
     const [draggedPlaylistProjectId, setDraggedPlaylistProjectId] = useState(null);
     const [playlistDropTarget, setPlaylistDropTarget] = useState(null);
@@ -242,6 +261,7 @@ function DisplayManager() {
             setPlaylistStep(1);
             setAvailableProjects([]);
             setPlaylistItems([]);
+            setPlaylistDurationWarnings([]);
             setPlaylistLoading(true);
 
             const projectsRes = await fetch(
@@ -269,20 +289,40 @@ function DisplayManager() {
             }
 
             if (playlistData.success) {
-                setPlaylistItems(
-                    playlistData.playlist.map((item) => ({
-                        projectId: Number(item.project_id),
-                        projectName: item.name,
-                        displayOrder: item.display_order,
-
-                        pages: item.pages.map((page) => ({
+                const warnings = [];
+                const resolvedItems = await Promise.all(
+                    playlistData.playlist.map(async (item) => {
+                        const savedPages = item.pages.map((page) => ({
                             canvasId: page.canvas_id,
                             pageOrder: page.page_order,
                             durationSeconds: page.duration_seconds || 10,
                             name: page.name,
-                        })),
-                    }))
+                        }));
+                        let pages = savedPages;
+
+                        try {
+                            const projectPages = await loadProjectPages(item.project_id);
+                            pages = await buildPlaylistPages(projectPages, savedPages);
+                            const warning = getDurationWarning(item.name, pages);
+                            if (warning) warnings.push(warning);
+                        } catch (error) {
+                            console.error("Load playlist video durations error:", error);
+                            warnings.push(
+                                `${item.name}: unable to load video details. Saved page times were retained.`
+                            );
+                        }
+
+                        return {
+                            projectId: Number(item.project_id),
+                            projectName: item.name,
+                            displayOrder: item.display_order,
+                            pages,
+                        };
+                    })
                 );
+
+                setPlaylistItems(resolvedItems);
+                setPlaylistDurationWarnings(warnings);
             }
         } catch (err) {
             console.error("Open playlist error:", err);
@@ -299,6 +339,8 @@ function DisplayManager() {
         setPlaylistDropTarget(null);
         setAvailableProjects([]);
         setPlaylistItems([]);
+        setPlaylistDurationWarnings([]);
+        setDurationResolutionLoading(false);
     };
 
     const isProjectSelected = (projectId) => {
@@ -311,7 +353,7 @@ function DisplayManager() {
         return playlistItems.find((item) => item.projectId === projectId);
     };
 
-    const toggleProject = (project) => {
+    const toggleProject = async (project) => {
         const projectId = Number(project.project_id);
         if (!Number.isInteger(projectId) || projectId <= 0) {
             alert("This project has no valid ID. Refresh the project list and try again.");
@@ -321,26 +363,46 @@ function DisplayManager() {
         const alreadySelected = isProjectSelected(projectId);
 
         if (alreadySelected) {
-            setPlaylistItems(
-                playlistItems.filter((item) => Number(item.projectId) !== projectId)
+            setPlaylistItems((currentItems) =>
+                currentItems.filter((item) => Number(item.projectId) !== projectId)
+            );
+            setPlaylistDurationWarnings((currentWarnings) =>
+                currentWarnings.filter(
+                    (warning) => !warning.startsWith(`${project.name}:`)
+                )
             );
             return;
         }
 
-        setPlaylistItems([
-            ...playlistItems,
-            {
-                projectId,
-                projectName: project.name,
-                displayOrder: playlistItems.length + 1,
-                pages: project.pages.map((page) => ({
-                    canvasId: page.canvas_id,
-                    pageOrder: page.canvas_order,
-                    durationSeconds: 10,
-                    name: page.name,
-                }))
-            },
-        ]);
+        if (durationResolutionLoading) return;
+
+        setDurationResolutionLoading(true);
+        try {
+            const projectPages = await loadProjectPages(projectId);
+            const pages = await buildPlaylistPages(projectPages);
+            const warning = getDurationWarning(project.name, pages);
+
+            setPlaylistItems((currentItems) => [
+                ...currentItems,
+                {
+                    projectId,
+                    projectName: project.name,
+                    displayOrder: currentItems.length + 1,
+                    pages,
+                },
+            ]);
+            if (warning) {
+                setPlaylistDurationWarnings((currentWarnings) => [
+                    ...currentWarnings,
+                    warning,
+                ]);
+            }
+        } catch (error) {
+            console.error("Load project video durations error:", error);
+            alert(error.message || "Unable to load project pages.");
+        } finally {
+            setDurationResolutionLoading(false);
+        }
     };
 
     const updatePageDuration = (
@@ -364,6 +426,7 @@ function DisplayManager() {
                         index === pageIndex
                             ? {
                                 ...page,
+                                durationSource: "manual",
                                 durationSeconds:
                                     Number.isInteger(numberValue) && numberValue > 0
                                         ? numberValue
@@ -777,6 +840,14 @@ function DisplayManager() {
                             </button>
                         </div>
 
+                        {playlistDurationWarnings.length > 0 && (
+                            <div className="dm-duration-warning" role="alert">
+                                {playlistDurationWarnings.map((warning) => (
+                                    <p key={warning}>{warning}</p>
+                                ))}
+                            </div>
+                        )}
+
                         {playlistLoading ? (
                             <p>Loading playlist...</p>
                         ) : playlistStep === 1 ? (
@@ -803,6 +874,7 @@ function DisplayManager() {
                                                     key={project.project_id}
                                                     className={`dm-project-card ${selected ? "selected" : ""}`}
                                                     onClick={() => toggleProject(project)}
+                                                    aria-busy={durationResolutionLoading}
                                                 >
                                                     <div className="dm-project-thumb">
                                                         {project.name.charAt(0).toUpperCase()}
@@ -810,6 +882,9 @@ function DisplayManager() {
 
                                                     <div className="dm-project-main">
                                                         <strong>{project.name}</strong>
+                                                        {durationResolutionLoading && !selected && (
+                                                            <small>Reading video durations...</small>
+                                                        )}
 
                                                         <div className="dm-project-meta">
                                                             <span>{project.page_count} page(s)</span>
@@ -841,6 +916,7 @@ function DisplayManager() {
 
                                                                         <span>
                                                                             Page {page.pageOrder}
+                                                                            {page.durationSource === "video" && " · Video"}
                                                                         </span>
 
 
@@ -850,6 +926,8 @@ function DisplayManager() {
                                                                                 type="number"
                                                                                 min="1"
                                                                                 value={page.durationSeconds}
+                                                                                disabled={page.durationSource === "video"}
+                                                                                aria-label={`Page ${page.pageOrder} duration in seconds`}
                                                                                 onChange={(e) =>
                                                                                     updatePageDuration(
                                                                                         project.project_id,
@@ -981,8 +1059,9 @@ function DisplayManager() {
                                     <button
                                         className="dm-save-btn"
                                         onClick={() => setPlaylistStep(2)}
+                                        disabled={durationResolutionLoading}
                                     >
-                                        Set Playlist Order
+                                        {durationResolutionLoading ? "Reading video durations..." : "Set Playlist Order"}
                                     </button>
                                 </>
                             ) : (

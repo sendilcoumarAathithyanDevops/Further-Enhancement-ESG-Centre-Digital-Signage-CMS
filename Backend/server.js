@@ -36,8 +36,11 @@ const {
   findRequestedScheduleDisplay,
   findRequestedScheduleProject,
   formatUpcomingSchedules,
+  findRequestedFallbackProjects,
   hasExplicitDisplayPlaylistOrder,
   isCancellableSchedule,
+  isDisplayFallbackChangeRequest,
+  isDisplayFallbackCurrentRequest,
   isDisplayPlaylistAssignmentRequest,
   isDisplayPlaylistEditRequest,
   isScheduleCancellationRequest,
@@ -2130,6 +2133,89 @@ app.post("/ai-support/display-playlists/propose", async (req, res) => {
   }
 });
 
+app.post("/ai-support/display-fallback/propose", async (req, res) => {
+  const user = req.session?.user;
+  if (!user) {
+    return res.status(401).json({
+      success: false,
+      message: "Authentication required.",
+    });
+  }
+  if (user.role !== "admin") {
+    return res.status(403).json({
+      success: false,
+      message: "Only administrators can change the fallback project.",
+    });
+  }
+
+  const request =
+    typeof req.body?.request === "string"
+      ? req.body.request.trim().slice(0, 2000)
+      : "";
+  if (!request || !isDisplayFallbackChangeRequest(request)) {
+    return res.status(400).json({
+      success: false,
+      message: "Describe which published Default project should become the fallback.",
+    });
+  }
+
+  try {
+    const [projectRows] = await db.query(
+      `SELECT project_id, name, category, status, is_template
+       FROM projects
+       WHERE category = ? AND status = ?
+       ORDER BY project_id`,
+      ["default", "published"]
+    );
+    const projects = projectRows.filter(isPublishedFallbackProject);
+    if (projects.length === 0) {
+      return res.status(409).json({
+        success: false,
+        message: "There are no published Default projects available for fallback.",
+      });
+    }
+
+    const currentProject = await getDisplayFallbackProject(db);
+    const matches = findRequestedFallbackProjects(request, projects);
+    if (matches.length !== 1) {
+      const choices = projects
+        .map((project, index) => `${index + 1}. ${project.name}`)
+        .join("\n");
+      return res.json({
+        success: true,
+        clarification:
+          `Which published Default project should be the fallback? Reply with its exact name.${matches.length > 1 ? ` I found multiple matches.` : ""}\n${choices}`,
+      });
+    }
+
+    const selectedProject = matches[0];
+    if (
+      Number(currentProject?.project_id) === Number(selectedProject.project_id)
+    ) {
+      return res.json({
+        success: true,
+        message: `${selectedProject.name} is already the current fallback project.`,
+      });
+    }
+
+    return res.json({
+      success: true,
+      proposal: {
+        projectId: Number(selectedProject.project_id),
+        projectName: selectedProject.name,
+        currentProjectName: currentProject?.name || null,
+      },
+      summary: `Change the fallback project from ${currentProject?.name || "the current default"} to ${selectedProject.name}?`,
+    });
+  } catch (error) {
+    console.error("AI fallback project proposal error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to prepare the fallback project change.",
+    });
+  }
+});
+
 app.post("/ai-support/chat", async (req, res) => {
   const user = req.session?.user;
   if (!user) {
@@ -2188,6 +2274,49 @@ app.post("/ai-support/chat", async (req, res) => {
     /\b(?:dashboard|overview|summary|statistics|stats|users?|projects?|drafts?|published|archived|displays?|monitors?|screens?)\b/i.test(
       latestUserMessage || ""
     );
+
+  if (isDisplayFallbackChangeRequest(latestUserMessage)) {
+    if (user.role !== "admin") {
+      return res.status(403).json({
+        success: false,
+        message: "Only administrators can change the fallback project.",
+      });
+    }
+    return res.json({
+      success: true,
+      message: "I’ll prepare a fallback project change for your confirmation.",
+      tool: {
+        name: "display_fallback_change_request",
+        label: "Fallback project change",
+      },
+      data: { request: latestUserMessage },
+    });
+  }
+
+  if (isDisplayFallbackCurrentRequest(latestUserMessage)) {
+    try {
+      const fallbackProject = await getDisplayFallbackProject(db);
+      return res.json({
+        success: true,
+        message: fallbackProject
+          ? `The current fallback project is "${fallbackProject.name}".`
+          : "No fallback project is currently configured.",
+        tool: {
+          name: "display_fallback_current",
+          label: "Current fallback project (read-only)",
+        },
+        data: {
+          projectName: fallbackProject?.name || null,
+        },
+      });
+    } catch (error) {
+      console.error("AI fallback project lookup error:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to read the current fallback project.",
+      });
+    }
+  }
 
   if (isDisplayPlaylistAssignmentRequest(latestUserMessage)) {
     if (user.role !== "admin") {
@@ -2448,7 +2577,7 @@ app.post("/ai-support/chat", async (req, res) => {
         messages: [
           {
             role: "system",
-            content: `You are the support assistant embedded in the CMS. The signed-in user's role is ${user.role}. Give concise, helpful guidance for producers and administrators. Do not make a blanket claim that you cannot access the CMS account; describe only the specific CMS data and actions available in this chat. Use server-provided schedule results when present. Display status and dashboard data are administrator-only and must come from the server-provided results; do not invent live data. The chat can draft signage content and ESG copy, but it does not save or publish that content. For schedule requests, help prepare a practical plan and ask for missing project, display, timeframe, or cadence details; do not claim a schedule has been saved. Producers and administrators can create, edit, or cancel schedules through AI Support or Content Scheduler; only administrators can delete schedules. Schedule edits and cancellations require explicit confirmation. Assigning projects to displays changes the Display Manager playlist; it is not creating a schedule and must never be redirected to Content Scheduler. Display playlist assignments are available only to administrators through their explicit confirmation flows. AI Support can generate a reusable template through its explicit confirmation flow; when asked, help collect the template type and requirements rather than saying you cannot create one. Offer Environmental project, Community or social impact, Governance or policy, Event announcement, or Video presentation as template types. Format responses using readable Markdown with headings, **bold**, *italic*, <u>underlined</u> text, lists, and paragraphs. Do not wrap the whole answer in a code block. Other delete operations are not available through this assistant; never claim to delete or offer a delete action.`,
+            content: `You are the support assistant embedded in the CMS. The signed-in user's role is ${user.role}. Give concise, helpful guidance for producers and administrators. Do not make a blanket claim that you cannot access the CMS account; describe only the specific CMS data and actions available in this chat. Use server-provided schedule results when present. Display status and dashboard data are administrator-only and must come from the server-provided results; do not invent live data. The chat can draft signage content and ESG copy, but it does not save or publish that content. For schedule requests, help prepare a practical plan and ask for missing project, display, timeframe, or cadence details; do not claim a schedule has been saved. Producers and administrators can create, edit, or cancel schedules through AI Support or Content Scheduler; only administrators can delete schedules. Schedule edits and cancellations require explicit confirmation. Assigning projects to displays changes the Display Manager playlist; it is not creating a schedule and must never be redirected to Content Scheduler. Display playlist assignments are available only to administrators through their explicit confirmation flows. Changing the fallback project is also administrator-only and requires explicit confirmation. AI Support can generate a reusable template through its explicit confirmation flow; when asked, help collect the template type and requirements rather than saying you cannot create one. Offer Environmental project, Community or social impact, Governance or policy, Event announcement, or Video presentation as template types. Format responses using readable Markdown with headings, **bold**, *italic*, <u>underlined</u> text, lists, and paragraphs. Do not wrap the whole answer in a code block. Other delete operations are not available through this assistant; never claim to delete or offer a delete action.`,
           },
           ...(dashboardContext
             ? [{ role: "system", content: dashboardContext }]
