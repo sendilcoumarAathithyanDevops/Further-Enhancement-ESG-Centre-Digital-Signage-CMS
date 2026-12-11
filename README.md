@@ -90,13 +90,13 @@ The two SQL databases are **not automatically synchronized**. The local database
 
 ## AI Support with Ollama
 
-AI Support runs locally through Ollama; the browser sends requests to the CMS backend, which connects to Ollama at `http://localhost:11434`. The default model is `qwen3.6:latest`.
+AI Support runs locally through Ollama; the browser sends requests to the CMS backend, which connects to Ollama at `http://localhost:11434`. The default model is `gemma4:latest`.
 
 1. Install [Ollama](https://ollama.com/download) on the computer running the CMS.
 2. Pull the model:
 
    ```sh
-   ollama pull qwen3.6:latest
+   ollama pull gemma4:latest
    ```
 
    Ollama normally runs as a desktop service. If it is not running, start it with `ollama serve`.
@@ -104,14 +104,14 @@ AI Support runs locally through Ollama; the browser sends requests to the CMS ba
 
    ```env
    OLLAMA_URL=http://localhost:11434
-   OLLAMA_SUPPORT_MODEL=qwen3.6:latest
+   OLLAMA_SUPPORT_MODEL=gemma4:latest
    OLLAMA_KEEP_ALIVE=10m
    ```
 
 4. Start the backend with `npm run start:backend`, then the React app with `npm start`.
 5. Sign in as a producer or administrator and open AI Support.
 
-AI requests use CPU inference because the installed Ollama CUDA runtime fails on this machine; keeping CPU inference avoids GPU-generation errors. The selected `qwen3.6:latest` model uses about 22 GB on disk and may respond more slowly on CPU. Support replies are capped at 384 generated tokens, template generation at 2048 tokens, and only the latest 12 chat messages are sent to reduce unnecessary generation and prompt-processing time. The model stays loaded for 10 minutes by default to avoid repeated cold starts; adjust `OLLAMA_KEEP_ALIVE` if you need to trade memory use for load time. For faster responses, a smaller local model can be pulled with `ollama pull <model>` and selected with `OLLAMA_SUPPORT_MODEL`.
+AI requests use CPU inference because the installed Ollama CUDA runtime fails on this machine; keeping CPU inference avoids GPU-generation errors. The selected `gemma4:latest` model uses about 6.6 GB on disk and provides a 131K context window. Support replies are capped at 384 generated tokens, template generation at 2048 tokens, and only the latest 12 chat messages are sent to reduce unnecessary generation and prompt-processing time. The model stays loaded for 10 minutes by default to avoid repeated cold starts; adjust `OLLAMA_KEEP_ALIVE` if you need to trade memory use for load time.
 
 ### AI assistant tools and permissions
 

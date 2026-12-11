@@ -1507,7 +1507,7 @@ app.post(
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            model: process.env.OLLAMA_SUPPORT_MODEL || "qwen3.6:latest",
+            model: process.env.OLLAMA_SUPPORT_MODEL || "gemma4:latest",
             stream: false,
             keep_alive: process.env.OLLAMA_KEEP_ALIVE || "10m",
             think: false,
@@ -1882,7 +1882,7 @@ app.post("/ai-support/display-playlists/propose", async (req, res) => {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            model: process.env.OLLAMA_SUPPORT_MODEL || "qwen3.6:latest",
+            model: process.env.OLLAMA_SUPPORT_MODEL || "gemma4:latest",
             stream: false,
             keep_alive: process.env.OLLAMA_KEEP_ALIVE || "10m",
             think: false,
@@ -2569,7 +2569,7 @@ app.post("/ai-support/chat", async (req, res) => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: process.env.OLLAMA_SUPPORT_MODEL || "qwen3.6:latest",
+        model: process.env.OLLAMA_SUPPORT_MODEL || "gemma4:latest",
         stream: false,
         keep_alive: process.env.OLLAMA_KEEP_ALIVE || "10m",
         think: false,
