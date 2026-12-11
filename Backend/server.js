@@ -42,6 +42,7 @@ const {
   isDisplayFallbackChangeRequest,
   isDisplayFallbackCurrentRequest,
   isDisplayPlaylistAssignmentRequest,
+  isDisplayPlaylistAssignmentsReadRequest,
   isDisplayPlaylistEditRequest,
   isScheduleCancellationRequest,
   isScheduleEditRequest,
@@ -1641,27 +1642,30 @@ app.post("/ai-support/display-playlists/propose", async (req, res) => {
       message: "Describe which projects to assign and to which display.",
     });
   }
-  if (
-    mode === "assign" &&
-    !isDisplayPlaylistAssignmentRequest(request)
-  ) {
-    return res.status(400).json({
-      success: false,
-      message: "This endpoint only prepares project assignments to displays.",
-    });
-  }
-  if (mode !== "assign" && !isDisplayPlaylistEditRequest(request)) {
-    return res.status(400).json({
-      success: false,
-      message: "This endpoint only prepares edits to display playlists.",
-    });
-  }
-
   try {
     const [displays] = await db.query(
       `SELECT monitor_id, monitor_name, monitor_category
        FROM monitors ORDER BY monitor_id`
     );
+    if (
+      mode === "assign" &&
+      !isDisplayPlaylistAssignmentRequest(request, displays)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "This endpoint only prepares project assignments to displays.",
+      });
+    }
+    if (
+      mode !== "assign" &&
+      !isDisplayPlaylistEditRequest(request, displays)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "This endpoint only prepares edits to display playlists.",
+      });
+    }
+
     const [projects] = await db.query(
       `SELECT project_id, name, category
        FROM projects
@@ -2318,22 +2322,171 @@ app.post("/ai-support/chat", async (req, res) => {
     }
   }
 
-  if (isDisplayPlaylistAssignmentRequest(latestUserMessage)) {
+  if (isDisplayPlaylistAssignmentsReadRequest(latestUserMessage)) {
+    if (user.role !== "admin") {
+      return res.status(403).json({
+        success: false,
+        message: "Only administrators can view display assignments.",
+      });
+    }
+
+    try {
+      const [rows] = await db.query(`
+        SELECT
+          m.monitor_id,
+          m.monitor_name,
+          mpi.project_id,
+          p.name AS project_name
+        FROM monitors m
+        LEFT JOIN monitor_playlist_items mpi
+          ON mpi.monitor_id = m.monitor_id
+          AND mpi.is_active = TRUE
+        LEFT JOIN projects p
+          ON p.project_id = mpi.project_id
+        ORDER BY m.monitor_name, m.monitor_id, mpi.display_order, mpi.playlist_item_id
+      `);
+      const displayTargets = Array.from(
+        new Map(
+          rows.map((row) => [
+            Number(row.monitor_id),
+            {
+              monitor_id: row.monitor_id,
+              monitor_name: row.monitor_name,
+            },
+          ])
+        ).values()
+      );
+      const requestedDisplay = findRequestedDisplayPlaylistTarget(
+        latestUserMessage,
+        displayTargets
+      );
+      const selectedRows = requestedDisplay
+        ? rows.filter(
+            (row) =>
+              Number(row.monitor_id) === Number(requestedDisplay.monitor_id)
+          )
+        : rows;
+      const displays = [];
+      const displaysById = new Map();
+
+      for (const row of selectedRows) {
+        const monitorId = Number(row.monitor_id);
+        let display = displaysById.get(monitorId);
+        if (!display) {
+          display = {
+            monitorId,
+            displayName: row.monitor_name || `Display ${monitorId}`,
+            projects: [],
+          };
+          displaysById.set(monitorId, display);
+          displays.push(display);
+        }
+
+        if (row.project_id !== null && row.project_id !== undefined) {
+          display.projects.push({
+            projectId: Number(row.project_id),
+            name: row.project_name || `Project ${row.project_id}`,
+          });
+        }
+      }
+
+      const heading = requestedDisplay
+        ? `Saved project assignments for ${
+            requestedDisplay.monitor_name ||
+            `Display ${requestedDisplay.monitor_id}`
+          } (ID ${requestedDisplay.monitor_id}), in playlist order:`
+        : "Saved project assignments by display, in playlist order:";
+      const message = displays.length
+        ? `${heading}\n${displays
+            .map(
+              (display) =>
+                `- ${display.displayName} (ID ${display.monitorId}): ${
+                  display.projects.length
+                    ? display.projects
+                        .map(
+                          (project, index) =>
+                            `${index + 1}. ${project.name}`
+                        )
+                        .join(", ")
+                    : "No projects assigned"
+                }`
+            )
+            .join("\n")}`
+        : "There are no registered displays.";
+
+      return res.json({
+        success: true,
+        message,
+        tool: {
+          name: "display_playlist_assignments",
+          label: "Display assignments (read-only)",
+        },
+        data: {
+          scope: requestedDisplay ? "display" : "all",
+          count: displays.length,
+          displays,
+        },
+      });
+    } catch (error) {
+      console.error("AI display assignments lookup error:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to retrieve display assignments right now.",
+      });
+    }
+  }
+
+  const potentialDisplayPlaylistChange =
+    /\b(?:assign(?:s|ed|ing)?|add|put|set|configure|update|edit|reorder|change|adjust|move|remove|delete|replace)\b/i.test(
+      latestUserMessage || ""
+    ) &&
+    /\b(?:projects?|playlists?|to|from|on|for)\b/i.test(
+      latestUserMessage || ""
+    ) &&
+    !/\bschedule(?:s|d)?\b/i.test(latestUserMessage || "");
+  let displayIntentTargets = [];
+  if (potentialDisplayPlaylistChange) {
+    try {
+      [displayIntentTargets] = await db.query(
+        "SELECT monitor_id, monitor_name FROM monitors"
+      );
+    } catch (error) {
+      console.error("AI display name lookup error:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to resolve display names right now.",
+      });
+    }
+  }
+
+  const isPlaylistEditRequest = isDisplayPlaylistEditRequest(
+    latestUserMessage,
+    displayIntentTargets
+  );
+  const isPlaylistAssignmentRequest = isDisplayPlaylistAssignmentRequest(
+    latestUserMessage,
+    displayIntentTargets
+  );
+  if (isPlaylistAssignmentRequest || isPlaylistEditRequest) {
     if (user.role !== "admin") {
       return res.status(403).json({
         success: false,
         message: "Only administrators can change display playlists.",
       });
     }
+    const mode = isPlaylistEditRequest ? "edit" : "assign";
     return res.json({
       success: true,
-      message:
-        "I’ll prepare this as a Display Manager playlist assignment, not a Content Scheduler schedule.",
+      message: isPlaylistEditRequest
+        ? "I’ll prepare this as a Display Manager playlist edit, not a Content Scheduler schedule."
+        : "I’ll prepare this as a Display Manager playlist assignment, not a Content Scheduler schedule.",
       tool: {
         name: "display_playlist_assignment_request",
-        label: "Display Manager assignment",
+        label: isPlaylistEditRequest
+          ? "Display Manager playlist edit"
+          : "Display Manager assignment",
       },
-      data: { request: latestUserMessage },
+      data: { request: latestUserMessage, mode },
     });
   }
 
@@ -5424,6 +5577,22 @@ app.get("/monitors", requireAdmin, async (req, res) => {
 app.post("/monitors", requireAdmin, async (req, res) => {
   try {
     const { category } = req.body;
+    if (
+      req.body?.displayName !== undefined &&
+      typeof req.body.displayName !== "string"
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Display name must be text.",
+      });
+    }
+    const requestedDisplayName = req.body?.displayName?.trim() || "";
+    if (requestedDisplayName.length > 150) {
+      return res.status(400).json({
+        success: false,
+        message: "Display names must be 150 characters or fewer.",
+      });
+    }
 
     if (!category) {
       return res.status(400).json({
@@ -5442,6 +5611,19 @@ app.post("/monitors", requireAdmin, async (req, res) => {
     const [existingMonitors] = await db.query(
       "SELECT monitor_name, monitor_key FROM monitors"
     );
+    if (
+      requestedDisplayName &&
+      existingMonitors.some(
+        (monitor) =>
+          String(monitor.monitor_name || "").trim().toLowerCase() ===
+          requestedDisplayName.toLowerCase()
+      )
+    ) {
+      return res.status(409).json({
+        success: false,
+        message: "A display with that name already exists.",
+      });
+    }
     const usedKeys = new Set(
       existingMonitors.flatMap(({ monitor_name, monitor_key }) =>
         [monitor_name, monitor_key].filter(Boolean)
@@ -5454,13 +5636,14 @@ app.post("/monitors", requireAdmin, async (req, res) => {
     }, 0);
 
     let nextNumber = highestNumber + 1;
-    let monitorName = `${category}_monitor_${nextNumber}`;
-    while (usedKeys.has(monitorName)) {
+    let generatedMonitorName = `${category}_monitor_${nextNumber}`;
+    while (usedKeys.has(generatedMonitorName)) {
       nextNumber += 1;
-      monitorName = `${category}_monitor_${nextNumber}`;
+      generatedMonitorName = `${category}_monitor_${nextNumber}`;
     }
 
-    const monitorKey = monitorName;
+    const monitorName = requestedDisplayName || generatedMonitorName;
+    const monitorKey = generatedMonitorName;
     const pairingCode = generatePairingCode();
     const pairingExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000)
       .toISOString()
@@ -5489,6 +5672,7 @@ app.post("/monitors", requireAdmin, async (req, res) => {
     return res.json({
       success: true,
       message: "Display created successfully.",
+      displayName: monitorName,
     });
   } catch (err) {
     console.error("Create monitor error:", err);
@@ -5496,6 +5680,74 @@ app.post("/monitors", requireAdmin, async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Server error while creating monitor.",
+    });
+  }
+});
+
+app.put("/api/admin/monitors/:monitorId/name", requireAdmin, async (req, res) => {
+  const monitorId = Number(req.params.monitorId);
+  if (!Number.isInteger(monitorId) || monitorId <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: "Select a valid display.",
+    });
+  }
+  if (typeof req.body?.displayName !== "string") {
+    return res.status(400).json({
+      success: false,
+      message: "Display name is required.",
+    });
+  }
+
+  const displayName = req.body.displayName.trim();
+  if (!displayName || displayName.length > 150) {
+    return res.status(400).json({
+      success: false,
+      message: "Display name must be between 1 and 150 characters.",
+    });
+  }
+
+  try {
+    const [monitors] = await db.query(
+      "SELECT monitor_id, monitor_name FROM monitors"
+    );
+    const monitor = monitors.find(
+      (row) => Number(row.monitor_id) === monitorId
+    );
+    if (!monitor) {
+      return res.status(404).json({
+        success: false,
+        message: "Display not found.",
+      });
+    }
+
+    const duplicateName = monitors.some(
+      (row) =>
+        Number(row.monitor_id) !== monitorId &&
+        String(row.monitor_name || "").trim().toLowerCase() ===
+          displayName.toLowerCase()
+    );
+    if (duplicateName) {
+      return res.status(409).json({
+        success: false,
+        message: "A display with that name already exists.",
+      });
+    }
+
+    await db.query(
+      "UPDATE monitors SET monitor_name = ? WHERE monitor_id = ?",
+      [displayName, monitorId]
+    );
+    return res.json({
+      success: true,
+      displayName,
+      message: "Display name updated successfully.",
+    });
+  } catch (error) {
+    console.error("Rename display error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to update the display name.",
     });
   }
 });

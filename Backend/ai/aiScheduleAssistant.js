@@ -101,26 +101,64 @@ function findRequestedFallbackProjects(message, projects) {
       : findMatches(lastReply);
 }
 
-function isDisplayPlaylistAssignmentRequest(message) {
+function isDisplayPlaylistAssignmentRequest(message, displays = []) {
   const normalizedMessage = normalizeDisplayPlaylistIntent(message);
+  const mentionsDisplay =
+    /\b(?:displays?|monitors?|screens?)\b/i.test(normalizedMessage) ||
+    (displays.length > 0 &&
+      Boolean(findRequestedDisplayPlaylistTarget(message, displays)));
   return (
     typeof message === "string" &&
     /\b(?:assign(?:s|ed|ing)?|add|put|set|configure|update|edit|reorder|remove)\b/i.test(
       normalizedMessage
     ) &&
-    /\b(?:displays?|monitors?|screens?)\b/i.test(normalizedMessage) &&
+    mentionsDisplay &&
     !/\bschedule(?:s|d)?\b/i.test(normalizedMessage)
   );
 }
 
-function isDisplayPlaylistEditRequest(message) {
+function isDisplayPlaylistAssignmentsReadRequest(message) {
   const normalizedMessage = normalizeDisplayPlaylistIntent(message);
+  const asksToRead =
+    /\b(?:what|which|show|list|tell|view|see|current|currently|all|every|assigned)\b/.test(
+      normalizedMessage
+    );
+  const mentionsDisplay = /\b(?:displays?|monitors?|screens?)\b/.test(
+    normalizedMessage
+  );
+  const mentionsAssignments =
+    /\b(?:projects?|playlists?|assignments?|assigned)\b/.test(
+      normalizedMessage
+    );
+  const asksAboutProjectAssignments =
+    /\b(?:projects?|playlists?)\b/.test(normalizedMessage) &&
+    /\b(?:assignment|assignments|assigned)\b/.test(normalizedMessage);
+  const asksToChange =
+    /\b(?:assign|add|put|set|configure|update|edit|reorder|change|move|remove|delete|replace)\b/.test(
+      normalizedMessage
+    );
+
+  return (
+    typeof message === "string" &&
+    asksToRead &&
+    mentionsAssignments &&
+    (mentionsDisplay || asksAboutProjectAssignments) &&
+    !asksToChange
+  );
+}
+
+function isDisplayPlaylistEditRequest(message, displays = []) {
+  const normalizedMessage = normalizeDisplayPlaylistIntent(message);
+  const mentionsDisplay =
+    /\b(?:displays?|monitors?|screens?)\b/i.test(normalizedMessage) ||
+    (displays.length > 0 &&
+      Boolean(findRequestedDisplayPlaylistTarget(message, displays)));
   return (
     typeof message === "string" &&
     /\b(?:edit(?:ing)?|reorder|change|adjust|move|remove)\b/i.test(
       normalizedMessage
     ) &&
-    /\b(?:displays?|monitors?|screens?)\b/i.test(normalizedMessage) &&
+    mentionsDisplay &&
     !/\bschedule(?:s|d)?\b/i.test(normalizedMessage)
   );
 }
@@ -518,6 +556,7 @@ module.exports = {
   isDisplayFallbackCurrentRequest,
   findRequestedFallbackProjects,
   isDisplayPlaylistAssignmentRequest,
+  isDisplayPlaylistAssignmentsReadRequest,
   isDisplayPlaylistEditRequest,
   parseNumericDisplayPlaylistRequest,
   resolvePlaylistRemoval,

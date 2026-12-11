@@ -60,6 +60,7 @@ async function loadProjectPages(projectId) {
 
 function DisplayManager() {
     const [displays, setDisplays] = useState([]);
+    const [newDisplayName, setNewDisplayName] = useState("");
     const [selectedCategory, setSelectedCategory] = useState("environmental");
     const [loading, setLoading] = useState(true);
     const [lastRefreshed, setLastRefreshed] = useState(null);
@@ -206,20 +207,52 @@ function DisplayManager() {
                 credentials: "include",
                 body: JSON.stringify({
                     category: selectedCategory,
+                    displayName: newDisplayName.trim() || undefined,
                 }),
             });
 
             const data = await res.json();
 
-            if (!data.success) {
+            if (!res.ok || !data.success) {
                 alert(data.message || "Failed to create display.");
                 return;
             }
 
+            setNewDisplayName("");
             loadDisplays();
         } catch (err) {
             console.error("Create display error:", err);
             alert("Server error while creating display.");
+        }
+    };
+
+    const renameDisplay = async (display) => {
+        const displayName = window.prompt(
+            `Enter a new name for ${display.monitor_name}:`,
+            display.monitor_name
+        );
+        if (displayName === null) return;
+
+        try {
+            const res = await fetch(
+                `http://localhost:5000/api/admin/monitors/${display.monitor_id}/name`,
+                {
+                    method: "PUT",
+                    headers: {
+                        "Content-Type": "application/json",
+                    },
+                    credentials: "include",
+                    body: JSON.stringify({ displayName }),
+                }
+            );
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+                throw new Error(data.message || "Unable to rename display.");
+            }
+            await loadDisplays(false);
+        } catch (err) {
+            console.error("Rename display error:", err);
+            alert(err.message || "Unable to rename display.");
         }
     };
 
@@ -609,7 +642,18 @@ function DisplayManager() {
                         <option value="governance">Governance</option>
                     </select>
 
+                    <input
+                        type="text"
+                        className="dm-display-name-input"
+                        aria-label="New display name (optional)"
+                        placeholder="New display name (optional)"
+                        maxLength={150}
+                        value={newDisplayName}
+                        onChange={(event) => setNewDisplayName(event.target.value)}
+                    />
+
                     <button
+                        type="button"
                         className="display-manager-button display-manager-button--primary"
                         onClick={handleCreateDisplay}
                     >
@@ -758,7 +802,18 @@ function DisplayManager() {
                                 <tr key={display.monitor_id}>
                                     <td>{index + 1}</td>
 
-                                    <td>{display.monitor_name}</td>
+                                    <td>
+                                        <div className="dm-display-name-cell">
+                                            <span>{display.monitor_name}</span>
+                                            <button
+                                                type="button"
+                                                className="dm-rename-btn"
+                                                onClick={() => renameDisplay(display)}
+                                            >
+                                                Rename
+                                            </button>
+                                        </div>
+                                    </td>
 
                                     <td>
                                         <span

@@ -92,6 +92,20 @@
   outline: none;
 }
 
+.dm-display-name-input {
+  min-width: 220px;
+  padding: 9px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 10px;
+  background: white;
+  font-size: 14px;
+  outline: none;
+}
+
+.dm-display-name-input:focus {
+  border-color: #3f7550;
+}
+
 .dm-category-select:focus {
   border-color: #3f7550;
 }
@@ -269,12 +283,15 @@
   background: #ffffff;
   border-radius: 14px;
   border: 1px solid #e5e7eb;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
 }
 
 .display-manager-page .users-table {
   width: 100%;
-  table-layout: auto;
+  min-width: 1000px;
+  table-layout: fixed;
   border-collapse: collapse;
 }
 
@@ -289,7 +306,7 @@ html[data-theme="dark"] .main-content .display-manager-page .table-wrapper {
 
 .display-manager-page .users-table th,
 .display-manager-page .users-table td {
-  padding: 16px 12px;
+  padding: 12px 8px;
   text-align: left;
   vertical-align: middle;
   font-size: 12.5px;
@@ -310,45 +327,50 @@ html[data-theme="dark"] .main-content .display-manager-page .table-wrapper {
   border-bottom:1px solid #f3f4f6;
 }
 
-/* # */
+/* Keep the action columns visible and consistently aligned when scrolling. */
 .display-manager-page .users-table th:nth-child(1),
 .display-manager-page .users-table td:nth-child(1) {
-  width: 4%;
+  width: 3%;
 }
 
-/* Display Name */
 .display-manager-page .users-table th:nth-child(2),
 .display-manager-page .users-table td:nth-child(2) {
-  width: 19%;
+  width: 18%;
 }
 
-/* Category */
 .display-manager-page .users-table th:nth-child(3),
 .display-manager-page .users-table td:nth-child(3) {
-  width: 13%;
+  width: 11%;
 }
 
-/* Token ID */
 .display-manager-page .users-table th:nth-child(4),
 .display-manager-page .users-table td:nth-child(4) {
-  width: 19%;
+  width: 12%;
 }
 
-/* Token Code */
 .display-manager-page .users-table th:nth-child(5),
 .display-manager-page .users-table td:nth-child(5) {
-  width: 10%;
+  width: 7%;
 }
 
-/* Status */
 .display-manager-page .users-table th:nth-child(6),
 .display-manager-page .users-table td:nth-child(6) {
-  width: 9%;
+  width: 7%;
 }
 
-/* Playlist */
 .display-manager-page .users-table th:nth-child(7),
 .display-manager-page .users-table td:nth-child(7) {
+  width: 13%;
+  white-space: normal;
+}
+
+.display-manager-page .users-table td:nth-child(4) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.display-manager-page .users-table th:nth-child(8),
+.display-manager-page .users-table td:nth-child(8) {
   width: 14%;
   white-space: normal;
   line-height: 1.2;
@@ -364,16 +386,16 @@ html[data-theme="dark"] .main-content .display-manager-page .table-wrapper {
   overflow-wrap: anywhere;
 }
 
-/* Action */
-.display-manager-page .users-table th:nth-child(8),
-.display-manager-page .users-table td:nth-child(8) {
-  width: 10%;
-}
-
-/* Delete */
 .display-manager-page .users-table th:nth-child(9),
 .display-manager-page .users-table td:nth-child(9) {
+  width: 9%;
+  text-align: center;
+}
+
+.display-manager-page .users-table th:nth-child(10),
+.display-manager-page .users-table td:nth-child(10) {
   width: 6%;
+  text-align: center;
 }
 
 /* =========================
@@ -494,8 +516,40 @@ html[data-theme="dark"] .main-content .display-manager-page .users-table .catego
   max-width: 100%;
 }
 
+.display-manager-page .users-table td:nth-child(9) button,
+.display-manager-page .users-table td:nth-child(10) button {
+  padding-right: 10px;
+  padding-left: 10px;
+}
+
 .display-manager-page .users-table button:hover {
   background: #4f8c62;
+}
+
+.dm-display-name-cell {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  min-width: 0;
+  white-space: normal;
+}
+
+.dm-display-name-cell > span {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.display-manager-page .users-table .dm-rename-btn {
+  padding: 4px 7px;
+  border: 1px solid #b8d7c1;
+  background: #eaf4ee;
+  color: #2e6944;
+  font-size: 11px;
+}
+
+.display-manager-page .users-table .dm-rename-btn:hover {
+  background: #d6ecdc;
 }
 
 /* =========================

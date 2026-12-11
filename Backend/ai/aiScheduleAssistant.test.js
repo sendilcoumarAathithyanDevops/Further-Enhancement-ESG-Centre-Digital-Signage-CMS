@@ -12,6 +12,7 @@ const {
   isDisplayFallbackChangeRequest,
   isDisplayFallbackCurrentRequest,
   isDisplayPlaylistAssignmentRequest,
+  isDisplayPlaylistAssignmentsReadRequest,
   isDisplayPlaylistEditRequest,
   isScheduleCancellationRequest,
   isScheduleEditRequest,
@@ -39,11 +40,19 @@ test("recognizes schedule edit requests without matching unrelated requests", ()
 
 test("resolves an explicitly requested display by its full name", () => {
   const displays = [
+    { monitor_id: 3, monitor_name: "Environmental Monitor 3" },
     { monitor_id: 4, monitor_name: "Environmental Monitor 4" },
     { monitor_id: 5, monitor_name: "Monitor 4" },
     { monitor_id: 6, monitor_name: "Lobby Display" },
   ];
 
+  assert.equal(
+    findRequestedDisplayPlaylistTarget(
+      "Show me what projects are assigned to Environmental Monitor 3",
+      displays
+    ).monitor_id,
+    3
+  );
   const result = findRequestedScheduleDisplay(
     "Change the display to environmental monitor 4",
     displays
@@ -58,6 +67,27 @@ test("resolves an explicitly requested display by its full name", () => {
     findRequestedScheduleDisplay("Change the project to Governance", displays)
       .requested,
     false
+  );
+});
+
+test("resolves renamed displays in chatbot requests", () => {
+  const displays = [
+    { monitor_id: 17, monitor_name: "North Lobby Signage" },
+  ];
+
+  assert.equal(
+    findRequestedDisplayPlaylistTarget(
+      "Show me the projects assigned to North Lobby Signage",
+      displays
+    ).monitor_id,
+    17
+  );
+  assert.equal(
+    findRequestedScheduleDisplay(
+      "North Lobby Signage",
+      displays
+    ).display.monitor_id,
+    17
   );
 });
 
@@ -88,6 +118,10 @@ test("resolves an explicitly requested schedule project by its full name", () =>
 });
 
 test("recognizes display playlist assignments without matching schedule edits", () => {
+  const renamedDisplays = [
+    { monitor_id: 17, monitor_name: "North Lobby Signage" },
+  ];
+
   assert.equal(
     isDisplayPlaylistAssignmentRequest(
       "Assign projects 1 and 2 to display 2, with project 2 first"
@@ -129,7 +163,61 @@ test("recognizes display playlist assignments without matching schedule edits", 
     true
   );
   assert.equal(
+    isDisplayPlaylistAssignmentRequest(
+      "Assign Climate Risk to North Lobby Signage",
+      renamedDisplays
+    ),
+    true
+  );
+  assert.equal(
+    isDisplayPlaylistEditRequest("Edit North Lobby Signage", renamedDisplays),
+    true
+  );
+  assert.equal(
     isDisplayPlaylistEditRequest("Edit schedule 5 on display 2"),
+    false
+  );
+});
+
+test("recognizes read-only requests for all display playlist assignments", () => {
+  assert.equal(
+    isDisplayPlaylistAssignmentsReadRequest(
+      "Show me all projects assigned to each display"
+    ),
+    true
+  );
+  assert.equal(
+    isDisplayPlaylistAssignmentsReadRequest(
+      "Show me what projects are assigned to Environmental Monitor 3"
+    ),
+    true
+  );
+  assert.equal(
+    isDisplayPlaylistAssignmentsReadRequest(
+      "Show me what projects are assigned to North Lobby Signage"
+    ),
+    true
+  );
+  assert.equal(
+    isDisplayPlaylistAssignmentsReadRequest("What is on each screen?"),
+    false
+  );
+  assert.equal(
+    isDisplayPlaylistAssignmentsReadRequest(
+      "List all monitor playlists and their projects"
+    ),
+    true
+  );
+  assert.equal(
+    isDisplayPlaylistAssignmentsReadRequest(
+      "Assign Climate Risk to display 2"
+    ),
+    false
+  );
+  assert.equal(
+    isDisplayPlaylistAssignmentsReadRequest(
+      "Remove Climate Risk from display 2"
+    ),
     false
   );
 });

@@ -2191,7 +2191,9 @@ export default function AISupportBubble() {
         return;
       }
       if (data.tool?.name === "display_playlist_assignment_request") {
-        await proposePlaylistAssignment(data.data?.request || text);
+        const options =
+          data.data?.mode === "edit" ? { mode: "edit" } : {};
+        await proposePlaylistAssignment(data.data?.request || text, options);
         return;
       }
       if (data.tool?.name === "schedule_cancellation_options") {
